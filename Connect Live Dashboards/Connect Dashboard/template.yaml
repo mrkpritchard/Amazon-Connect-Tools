@@ -1,0 +1,78 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Connect Real-Time Dashboard API
+
+Parameters:
+  ConnectInstanceId:
+    Type: String
+    Description: Amazon Connect Instance ID for this region
+  CognitoUserPoolId:
+    Type: String
+    Description: Your Cognito user pool ID (for example us-east-1_XXXXXXXXX). Requests are rejected until this is set.
+  CognitoAppClientId:
+    Type: String
+    Description: Your Cognito app client ID. Only ID tokens issued for this client are accepted.
+  AllowedOrigin:
+    Type: String
+    Description: Origin of the site hosting index.html (for example https://dashboard.example.com). Used for CORS.
+  AllowedGroups:
+    Type: CommaDelimitedList
+    Default: ''
+    Description: Optional Cognito groups allowed to use the API. Leave empty to allow any user of the app client.
+
+Globals:
+  Function:
+    Timeout: 30
+    MemorySize: 512
+    Runtime: nodejs24.x
+    Architectures:
+      - x86_64
+
+Resources:
+  DashboardLambdaFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub 'Dashboard-${AWS::Region}-api'
+      Handler: lambda.handler
+      CodeUri: lambda/
+      Environment:
+        Variables:
+          COGNITO_USER_POOL_ID: !Ref CognitoUserPoolId
+          COGNITO_APP_CLIENT_ID: !Ref CognitoAppClientId
+          ALLOWED_GROUPS: !Join [',', !Ref AllowedGroups]
+      FunctionUrlConfig:
+        # Authentication is enforced inside the Lambda (Cognito JWT verification), not by the URL.
+        AuthType: NONE
+        Cors:
+          AllowOrigins:
+            - !Ref AllowedOrigin
+          AllowMethods:
+            - GET
+          AllowHeaders:
+            - Content-Type
+            - Authorization
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - connect:GetCurrentMetricData
+                - connect:GetCurrentUserData
+                - connect:GetMetricDataV2
+                - connect:ListQueues
+                - connect:DescribeUser
+                - connect:DescribeQueue
+              Resource:
+                - !Sub 'arn:aws:connect:${AWS::Region}:${AWS::AccountId}:instance/${ConnectInstanceId}'
+                - !Sub 'arn:aws:connect:${AWS::Region}:${AWS::AccountId}:instance/${ConnectInstanceId}/*'
+
+Outputs:
+  FunctionUrl:
+    Description: Lambda Function URL
+    Value: !GetAtt DashboardLambdaFunctionUrl.FunctionUrl
+  LambdaFunctionArn:
+    Description: Lambda function ARN
+    Value: !GetAtt DashboardLambdaFunction.Arn
+  LambdaFunctionName:
+    Description: Lambda function name
+    Value: !Ref DashboardLambdaFunction

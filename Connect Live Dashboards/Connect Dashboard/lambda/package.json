@@ -1,0 +1,14 @@
+{
+  "name": "connect-dashboard-api",
+  "version": "1.0.0",
+  "description": "Real-Time Dashboard API for Amazon Connect - Live agent status and queue metrics",
+  "main": "lambda.js",
+  "scripts": {
+    "deploy": "npm install --production && zip -r lambda.zip lambda.js node_modules"
+  },
+  "dependencies": {
+    "@aws-sdk/client-connect": "^3.670.0"
+  },
+  "author": "Example Corp",
+  "license": "UNLICENSED"
+}

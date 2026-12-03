@@ -1,0 +1,2896 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Real-Time Dashboard - Connect Tools</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7"></script>
+</head>
+<body>
+  <header>
+    <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px;">
+      <div style="display: flex; align-items: center; gap: 16px;">
+        <div>
+          <h1 style="margin:0; font-size:20px; font-weight:600; color:var(--text);">Real-Time Dashboard</h1>
+          <p style="margin:4px 0 0; font-size:13px; color:var(--muted);">Live Amazon Connect Metrics & Agent Status</p>
+        </div>
+      </div>
+      <div>
+        <button id="themeToggle" class="btn secondary" onclick="toggleTheme()" title="Toggle dark/light mode">
+          <span id="themeIcon">🌙</span> <span id="themeText">Dark</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="container">
+
+    <!-- Main Dashboard Content -->
+    <div id="dashboardContent">
+
+      <button id="viewTab" class="view-tab" onclick="setViewMode('')" style="display:none;"></button>
+      
+      <!-- Controls Bar -->
+      <div class="controls-bar card">
+        <div class="control-group">
+          <label for="dashboardProfile">Dashboard:</label>
+          <select id="dashboardProfile" class="select-input" onchange="loadDashboardProfile()" style="min-width: 180px;">
+            <option value="">Default</option>
+          </select>
+          <button class="btn secondary" onclick="reloadDashboardLayout()" title="Discard any moved/resized tiles and reload this dashboard's original saved layout">↺ Reload Layout</button>
+        </div>
+
+        <div class="control-group" id="saveProfileControls" style="display:none;">
+          <button class="btn secondary" id="saveBtn" onclick="saveCurrentDashboard()" title="Save changes to this dashboard" style="display:none;">💾 Save</button>
+          <button class="btn secondary" id="saveAsBtn" onclick="openSaveProfileModal()" title="Save as a new dashboard" style="display:none;">💾 Save As...</button>
+          <button class="btn secondary" id="deleteProfileBtn" onclick="deleteCurrentProfile()" title="Delete this profile" style="display:none; color: var(--danger);">🗑️</button>
+        </div>
+
+        <div class="control-group">
+          <label for="regionSelect">Region:</label>
+          <select id="regionSelect" class="select-input" onchange="handleRegionChange()">
+            <option value="us-east-1">US East (Virginia)</option>
+            <option value="eu-central-1">EU Central (Frankfurt)</option>
+            <option value="ap-northeast-1">Asia Pacific (Tokyo)</option>
+            <option value="ap-southeast-1">Asia Pacific (Singapore)</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label>Auto-Refresh:</label>
+          <div class="refresh-controls">
+            <select id="refreshInterval" class="select-input" onchange="handleRefreshIntervalChange()">
+              <option value="5000">5 seconds</option>
+              <option value="15000" selected>15 seconds</option>
+              <option value="30000">30 seconds</option>
+              <option value="60000">60 seconds</option>
+              <option value="0">Manual</option>
+            </select>
+            <button class="btn secondary btn-icon" onclick="refreshData()" title="Refresh Now">
+              <span id="refreshIcon">🔄</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="control-group" id="adminControls" style="display:none;">
+          <button class="btn secondary" onclick="openConfigModal()">⚙️ Configure</button>
+        </div>
+
+        <div class="control-group">
+          <button class="btn secondary" onclick="setViewMode('collapsed')" title="Hide this menu bar to get more dashboard space">▲ Hide Menu</button>
+          <button class="btn secondary" onclick="setViewMode('focus')" title="Show only the dashboard (hides header and menu). Press Esc to exit.">⛶ Focus</button>
+          <button class="btn secondary" onclick="toggleFullscreen()" title="Focus view plus browser fullscreen. Press Esc to exit.">⤢ Fullscreen</button>
+          <button class="btn secondary" id="compactBtn" onclick="toggleCompactTiles()" title="Shrink tile title bars so the content gets more space"></button>
+        </div>
+
+        <div class="control-group">
+          <label>Text Size:</label>
+          <button class="btn secondary" onclick="adjustContentZoom(-10)" title="Smaller tile text (- key)">A−</button>
+          <button class="btn secondary" id="zoomResetBtn" onclick="setContentZoom(100)" title="Reset text size">100%</button>
+          <button class="btn secondary" onclick="adjustContentZoom(10)" title="Larger tile text (+ key)">A+</button>
+        </div>
+
+        <div class="control-group">
+          <span id="lastUpdate" class="last-update">Last updated: Never</span>
+        </div>
+      </div>
+
+      <!-- Dashboard Grid -->
+      <div id="dashboardGrid" class="dashboard-grid">
+        <!-- Tiles will be dynamically inserted here -->
+      </div>
+
+      <!-- Loading State -->
+      <div id="loadingState" class="loading-state">
+        <div class="spinner"></div>
+        <p>Loading dashboard data...</p>
+      </div>
+
+      <!-- Error State -->
+      <div id="errorState" class="error-state" style="display:none;">
+        <div class="error-icon">⚠️</div>
+        <h3>Unable to Load Dashboard</h3>
+        <p id="errorMessage"></p>
+        <button class="btn primary" onclick="refreshData()">Try Again</button>
+      </div>
+    </div>
+
+    <!-- Configuration Modal -->
+    <div id="configModal" class="modal" style="display:none;">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2>Dashboard Configuration</h2>
+          <button class="modal-close" onclick="closeConfigModal()">×</button>
+        </div>
+        <div class="modal-body">
+          <h3>Dashboard Tiles</h3>
+          <p class="text-muted">Add, remove, and manage tiles on your dashboard</p>
+          
+          <div id="tileConfigList" class="tile-config-list">
+            <!-- Populated by JavaScript -->
+          </div>
+
+          <div style="margin-top: 16px; display: flex; gap: 8px; align-items: center;">
+            <select id="addTileType" class="select-input" style="flex: 1;">
+              <option value="agents">Agent Status</option>
+              <option value="queueMetrics">Queue Metrics</option>
+              <option value="callStats">Call Statistics</option>
+              <option value="serviceLevel">Service Level</option>
+              <option value="callChart">Call Volume Chart</option>
+              <option value="agentPerformance">Agent Performance</option>
+              <option value="wallboard">Wallboard</option>
+              <option value="queueStat">Queue Stat</option>
+              <option value="queueWallboard">Queue Wallboard</option>
+            </select>
+            <button class="btn primary" onclick="addTile()">+ Add Tile</button>
+          </div>
+
+          <h3 style="margin-top: 32px;">Settings</h3>
+          <p class="text-muted">Configure dashboard timezone for historical metrics</p>
+          
+          <div style="margin-top: 16px;">
+            <label for="timezoneSelect" style="display: block; margin-bottom: 8px; font-weight: 500;">Timezone</label>
+            <select id="timezoneSelect" class="select-input" onchange="updateTimezone()" style="width: 100%;">
+              <option value="UTC">UTC</option>
+              <option value="America/New_York">Eastern Time (US)</option>
+              <option value="America/Chicago">Central Time (US)</option>
+              <option value="America/Denver">Mountain Time (US)</option>
+              <option value="America/Los_Angeles">Pacific Time (US)</option>
+              <option value="Europe/London">London (GMT/BST)</option>
+              <option value="Europe/Paris">Central European Time</option>
+              <option value="Europe/Copenhagen">Copenhagen (CET)</option>
+              <option value="Asia/Tokyo">Tokyo</option>
+              <option value="Asia/Singapore">Singapore</option>
+              <option value="Australia/Sydney">Sydney</option>
+            </select>
+            <p class="text-muted" style="margin-top: 8px; font-size: 13px;">Historical metrics (Call Statistics & Service Level) are calculated for today in this timezone</p>
+          </div>
+
+          <div style="margin-top: 24px;">
+            <button class="btn secondary" onclick="resetTilePositions()">Reset Tile Positions</button>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn secondary" onclick="closeConfigModal()">Close</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tile Preferences Modal -->
+    <div id="tilePreferencesModal" class="modal" style="display:none;">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 id="tilePreferencesTitle">Tile Preferences</h2>
+          <button class="modal-close" onclick="closeTilePreferences()">×</button>
+        </div>
+        <div class="modal-body">
+          <div id="tilePreferencesContent">
+            <!-- Dynamic content will be inserted here -->
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn primary" onclick="saveTilePreferences()">Save</button>
+          <button class="btn secondary" onclick="closeTilePreferences()">Cancel</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Save Profile Modal -->
+    <div id="saveProfileModal" class="modal" style="display:none;">
+      <div class="modal-content" style="max-width: 500px;">
+        <div class="modal-header">
+          <h2>Save Dashboard Profile</h2>
+          <button class="modal-close" onclick="closeSaveProfileModal()">×</button>
+        </div>
+        <div class="modal-body">
+          <p style="color: var(--muted); margin-bottom: 16px;">
+            Save your current dashboard configuration (tiles, queues, and settings) as a named profile.
+          </p>
+          <div style="margin-bottom: 20px;">
+            <label style="display: block; font-weight: 600; margin-bottom: 8px;">Profile Name</label>
+            <input type="text" id="profileName" placeholder="e.g., Customer Service Team, Sales Dashboard..." 
+                   style="width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 14px;">
+          </div>
+          <div style="margin-bottom: 20px;">
+            <label style="display: block; font-weight: 600; margin-bottom: 8px;">Description (optional)</label>
+            <textarea id="profileDescription" placeholder="Describe what this dashboard shows..." rows="3"
+                      style="width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 14px; resize: vertical;"></textarea>
+          </div>
+          <div id="profileExists" style="display: none; padding: 12px; background: rgba(255, 193, 7, 0.1); border: 1px solid var(--warning); border-radius: 6px; margin-bottom: 16px; color: var(--text);">
+            ⚠️ A profile with this name already exists. Saving will overwrite it.
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn primary" onclick="saveDashboardProfile()">💾 Save Profile</button>
+          <button class="btn secondary" onclick="closeSaveProfileModal()">Cancel</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ===== Configuration =====
+    // Lambda Function URL (from the `sam deploy` outputs) for each region you deploy.
+    const LAMBDA_URLS = {
+      'us-east-1': 'YOUR_LAMBDA_FUNCTION_URL',
+      'eu-central-1': 'YOUR_LAMBDA_FUNCTION_URL',
+      'ap-northeast-1': 'YOUR_LAMBDA_FUNCTION_URL',
+      'ap-southeast-1': 'YOUR_LAMBDA_FUNCTION_URL'
+    };
+    // REQUIRED: return the Cognito ID token of the signed-in user. This page ships without a sign-in flow,
+    // so implement one (Cognito Hosted UI, Amplify, ...) and return its ID token here.
+    // The backend rejects any request without a valid token (see INSTRUCTIONS.md).
+    function getAuthToken() {
+      return '';
+    }
+
+    function authHeaders() {
+      const token = getAuthToken();
+      if (!token) throw new Error('Not signed in - implement getAuthToken() in index.html (see INSTRUCTIONS.md)');
+      return { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' };
+    }
+    // ===== State =====
+    let currentRegion = localStorage.getItem('dashboard_selected_region') || 'us-east-1';
+    let selectedQueues = [];
+    let refreshIntervalId = null;
+    let dashboardData = null;
+    // Standalone build: there is no sign-in, so every user can edit and save dashboards.
+    let isAdmin = true;
+    let isEditor = true;
+    let availableQueues = [];
+    let currentTileForSettings = null;
+    let currentProfileName = '';
+    let dashboardProfiles = {}; // Saved dashboard definitions (keyed by name)
+    let dashboardProfilesById = {}; // Lookup by dashboardId
+    let timezone = localStorage.getItem('dashboard_timezone') || 'UTC';
+    let tiles = []; // Array of { id, type, name, size, queues, threshold?, target? }
+    let nextTileId = 1;
+    let draggedTile = null;
+    let serviceLevelResults = {}; // Per-tile SL data: { tileId: { percentage, threshold } }
+    let chartInstances = {}; // Per-tile Chart.js instances: { tileId: Chart }
+    let chartResults = {}; // Per-tile chart data: { tileId: { dataPoints: [...] } }
+    let agentResults = {}; // Per-tile agent data: { tileId: [...agents] }
+    let callStatsResults = {}; // Per-tile call stats: { tileId: { totalCalls, answered, ... } }
+    let agentPerfResults = {}; // Per-tile agent performance: { tileId: [...agents] }
+    let wallboardResults = {}; // Per-tile wallboard data: { tileId: { available, inQueue, ... } }
+
+    // Dashboard profiles are stored in this browser's localStorage.
+    // Tile positions and sizes are stored per profile as local customizations.
+
+    // ===== API Calls =====
+    async function fetchQueues() {
+      try {
+        const lambdaUrl = LAMBDA_URLS[currentRegion];
+        
+        const response = await fetch(`${lambdaUrl}?action=listQueues&region=${currentRegion}`, {
+          headers: authHeaders()
+        });
+
+        if (!response.ok) throw new Error('Failed to fetch queues');
+        
+        const data = await response.json();
+        // Filter out empty queue names and store
+        availableQueues = (data.queues || []).filter(q => q.name && q.name.trim() !== '');
+        populateQueueDropdown(availableQueues);
+      } catch (error) {
+        console.error('Error fetching queues:', error);
+        showError('Failed to load queues: ' + error.message);
+      }
+    }
+
+    async function fetchDashboardData() {
+      try {
+        // Only show loading spinner on first load (grid is empty)
+        const grid = document.getElementById('dashboardGrid');
+        const isFirstLoad = !grid || grid.children.length === 0;
+        if (isFirstLoad) {
+          showLoading(true);
+        }
+        
+        // Skip if no tiles
+        if (tiles.length === 0) {
+          dashboardData = null;
+          renderDashboard();
+          if (isFirstLoad) showLoading(false);
+          return;
+        }
+        
+        // Collect all queue IDs from all tiles
+        const allQueueIds = new Set();
+        tiles.forEach(tile => {
+          (tile.queues || []).forEach(id => allQueueIds.add(id));
+        });
+        
+        const lambdaUrl = LAMBDA_URLS[currentRegion];
+        const queueIds = allQueueIds.size > 0 ? Array.from(allQueueIds).join(',') : '';
+        
+        // Main call for agents + queueMetrics + callStats
+        const url = `${lambdaUrl}?action=getDashboardData&region=${currentRegion}&queues=${queueIds}&timezone=${encodeURIComponent(timezone)}`;
+        
+        const response = await fetch(url, {
+          headers: authHeaders()
+        });
+
+        if (!response.ok) throw new Error('Failed to fetch dashboard data');
+        dashboardData = await response.json();
+        
+        // Fetch service level data per SL tile (each may have different threshold/queues)
+        const slTiles = tiles.filter(t => t.type === 'serviceLevel');
+        serviceLevelResults = {};
+        
+        if (slTiles.length > 0) {
+          const slPromises = slTiles.map(async (tile) => {
+            const tileQueues = tile.queues && tile.queues.length > 0
+              ? tile.queues.join(',')
+              : queueIds;
+            const threshold = tile.threshold || 30;
+            
+            try {
+              const slUrl = `${lambdaUrl}?action=getServiceLevel&region=${currentRegion}&queues=${tileQueues}&threshold=${threshold}&timezone=${encodeURIComponent(timezone)}`;
+              const slResp = await fetch(slUrl, {
+                headers: authHeaders()
+              });
+              if (slResp.ok) {
+                serviceLevelResults[tile.id] = await slResp.json();
+              }
+            } catch(e) {
+              console.error(`Error fetching SL for tile ${tile.id}:`, e);
+              serviceLevelResults[tile.id] = { percentage: 0, threshold: threshold };
+            }
+          });
+          await Promise.all(slPromises);
+        }
+        
+        // Fetch agent data per agent tile (each tile may have different queue selections)
+        const agentTiles = tiles.filter(t => t.type === 'agents');
+        agentResults = {};
+
+        if (agentTiles.length > 0) {
+          const agentPromises = agentTiles.map(async (tile) => {
+            const tileQueues = tile.queues && tile.queues.length > 0
+              ? tile.queues.join(',') : queueIds;
+            try {
+              const agentUrl = `${lambdaUrl}?action=getAgentStatus&region=${currentRegion}&queues=${tileQueues}`;
+              const agentResp = await fetch(agentUrl, {
+                headers: authHeaders()
+              });
+              if (agentResp.ok) {
+                const data = await agentResp.json();
+                agentResults[tile.id] = data.agents || [];
+              }
+            } catch(e) {
+              console.error(`Error fetching agents for tile ${tile.id}:`, e);
+              agentResults[tile.id] = [];
+            }
+          });
+          await Promise.all(agentPromises);
+        }
+
+        // Fetch call stats per callStats tile
+        const statsTiles = tiles.filter(t => t.type === 'callStats');
+        callStatsResults = {};
+
+        if (statsTiles.length > 0) {
+          const statsPromises = statsTiles.map(async (tile) => {
+            const tileQueues = tile.queues && tile.queues.length > 0
+              ? tile.queues.join(',') : queueIds;
+            try {
+              const statsUrl = `${lambdaUrl}?action=getCallStats&region=${currentRegion}&queues=${tileQueues}&timezone=${encodeURIComponent(timezone)}`;
+              const statsResp = await fetch(statsUrl, {
+                headers: authHeaders()
+              });
+              if (statsResp.ok) {
+                callStatsResults[tile.id] = await statsResp.json();
+              }
+            } catch(e) {
+              console.error(`Error fetching call stats for tile ${tile.id}:`, e);
+              callStatsResults[tile.id] = { totalCalls: 0, answered: 0, abandoned: 0, avgWaitTime: 0 };
+            }
+          });
+          await Promise.all(statsPromises);
+        }
+
+        // Fetch chart data per chart tile
+        const chartTiles = tiles.filter(t => t.type === 'callChart');
+        chartResults = {};
+        
+        if (chartTiles.length > 0) {
+          const chartPromises = chartTiles.map(async (tile) => {
+            const tileQueues = tile.queues && tile.queues.length > 0
+              ? tile.queues.join(',')
+              : queueIds;
+            const timeRange = tile.chartTimeRange || 'currentWeek';
+            
+            try {
+              const chartUrl = `${lambdaUrl}?action=getCallVolumeChart&region=${currentRegion}&queues=${tileQueues}&timeRange=${timeRange}&timezone=${encodeURIComponent(timezone)}`;
+              const chartResp = await fetch(chartUrl, {
+                headers: authHeaders()
+              });
+              if (chartResp.ok) {
+                chartResults[tile.id] = await chartResp.json();
+              } else {
+                console.warn(`Chart API returned ${chartResp.status} for tile ${tile.id}`);
+                chartResults[tile.id] = { dataPoints: [] };
+              }
+            } catch(e) {
+              console.error(`Error fetching chart data for tile ${tile.id}:`, e);
+              chartResults[tile.id] = { dataPoints: [] };
+            }
+          });
+          await Promise.all(chartPromises);
+        }
+
+        // Fetch agent performance per agentPerformance tile
+        const apTiles = tiles.filter(t => t.type === 'agentPerformance');
+        agentPerfResults = {};
+
+        if (apTiles.length > 0) {
+          const apPromises = apTiles.map(async (tile) => {
+            const tileQueues = tile.queues && tile.queues.length > 0
+              ? tile.queues.join(',') : queueIds;
+            try {
+              const apUrl = `${lambdaUrl}?action=getAgentPerformance&region=${currentRegion}&queues=${tileQueues}&timezone=${encodeURIComponent(timezone)}`;
+              const apResp = await fetch(apUrl, {
+                headers: authHeaders()
+              });
+              if (apResp.ok) {
+                const data = await apResp.json();
+                agentPerfResults[tile.id] = data.agents || [];
+              }
+            } catch(e) {
+              console.error(`Error fetching agent performance for tile ${tile.id}:`, e);
+              agentPerfResults[tile.id] = [];
+            }
+          });
+          await Promise.all(apPromises);
+        }
+
+        // Fetch wallboard data per wallboard tile
+        const wbTiles = tiles.filter(t => t.type === 'wallboard');
+        wallboardResults = {};
+
+        if (wbTiles.length > 0) {
+          const wbPromises = wbTiles.map(async (tile) => {
+            const tileQueues = tile.queues && tile.queues.length > 0
+              ? tile.queues.join(',') : queueIds;
+            try {
+              const wbUrl = `${lambdaUrl}?action=getWallboardData&region=${currentRegion}&queues=${tileQueues}&timezone=${encodeURIComponent(timezone)}`;
+              const wbResp = await fetch(wbUrl, {
+                headers: authHeaders()
+              });
+              if (wbResp.ok) {
+                wallboardResults[tile.id] = await wbResp.json();
+              }
+            } catch(e) {
+              console.error(`Error fetching wallboard for tile ${tile.id}:`, e);
+              wallboardResults[tile.id] = {};
+            }
+          });
+          await Promise.all(wbPromises);
+        }
+        
+        // If the tiles currently rendered in the DOM (by id + type) exactly match the
+        // tiles we're about to show, update in place (no flash). Otherwise do a full
+        // render. Comparing just the tile COUNT isn't enough — switching between two
+        // dashboard profiles with the same number of tiles would reuse stale DOM nodes
+        // built for a different tile type/config, corrupting the layout until refresh.
+        const currentTileSignature = tiles.map(t => t.id + ':' + t.type).join('|');
+        const renderedTileSignature = grid ? grid.getAttribute('data-tile-signature') : null;
+        if (!isFirstLoad && tiles.length > 0 && renderedTileSignature === currentTileSignature) {
+          updateDashboardTiles(); // Update data only - no DOM rebuild, no flash
+        } else {
+          renderDashboard(); // Initial render, tile count changed, or profile switched
+          if (isFirstLoad) showLoading(false);
+        }
+        
+        updateLastUpdateTime();
+      } catch (error) {
+        console.error('Error fetching dashboard data:', error);
+        showError('Failed to load dashboard data: ' + error.message);
+        if (isFirstLoad) showLoading(false);
+      }
+    }
+
+    // Update existing tiles with new data (no DOM rebuild = no flash)
+    function updateDashboardTiles() {
+      if (!dashboardData || tiles.length === 0) return;
+      
+      const grid = document.getElementById('dashboardGrid');
+      
+      tiles.forEach(tileConf => {
+        const tileEl = grid.querySelector(`[data-tile-id="${tileConf.id}"]`);
+        if (!tileEl) return; // Tile not rendered yet
+        
+        // Update tile size in case it changed
+        tileEl.style.gridColumn = `span ${tileConf.size || 6}`;
+        
+        switch(tileConf.type) {
+          case 'agents':
+            updateAgentStatusTileContent(tileEl, tileConf, agentResults[tileConf.id] || []);
+            break;
+          case 'queueMetrics':
+            updateQueueMetricsTileContent(tileEl, tileConf, dashboardData.queueMetrics || []);
+            break;
+          case 'callStats':
+            updateCallStatsTileContent(tileEl, tileConf, callStatsResults[tileConf.id] || {});
+            break;
+          case 'serviceLevel':
+            const slData = serviceLevelResults[tileConf.id] || dashboardData.serviceLevel || {};
+            updateServiceLevelTileContent(tileEl, tileConf, slData);
+            break;
+          case 'callChart':
+            const chartData = chartResults[tileConf.id] || { dataPoints: [] };
+            updateCallChartTileContent(tileEl, tileConf, chartData);
+            break;
+          case 'agentPerformance':
+            updateAgentPerformanceTileContent(tileEl, tileConf, agentPerfResults[tileConf.id] || []);
+            break;
+          case 'wallboard':
+            updateWallboardTileContent(tileEl, tileConf, wallboardResults[tileConf.id] || {});
+            break;
+          case 'queueStat':
+            updateQueueStatTileContent(tileEl, tileConf, dashboardData.queueMetrics || []);
+            break;
+          case 'queueWallboard':
+            updateQueueWallboardTileContent(tileEl, tileConf, dashboardData.queueMetrics || []);
+            break;
+        }
+      });
+      
+      resizeTileRows();
+      updateLastUpdateTime();
+    }
+
+    // Update helpers for each tile type - these update content without rebuilding
+    function updateAgentStatusTileContent(tileEl, tileConf, agents) {
+      // Filter active agents
+      const activeAgents = agents.filter(agent => 
+        agent.status !== 'Offline' && agent.status !== 'LoggedOut'
+      );
+      
+      // Update count
+      const countEl = tileEl.querySelector('.tile-count');
+      if (countEl) countEl.textContent = activeAgents.length + ' agents';
+      
+      // Update agent grid
+      const agentGrid = tileEl.querySelector('.agent-grid');
+      if (agentGrid) {
+        if (activeAgents.length === 0) {
+          agentGrid.innerHTML = `
+            <div style="text-align: center; padding: 40px; color: var(--muted); grid-column: 1 / -1;">
+              <p>No agents available</p>
+            </div>
+          `;
+        } else {
+          agentGrid.innerHTML = activeAgents.map(agent => {
+            const statusClass = getAgentStatusClass(agent.status);
+            const statusDuration = formatDuration(agent.statusDuration);
+            return `
+              <div class="agent-card ${statusClass}">
+                <div class="agent-icon">👤</div>
+                <div class="agent-info">
+                  <div class="agent-name">${agent.name}</div>
+                  <div class="agent-status">${agent.status}</div>
+                  <div class="agent-duration">${statusDuration}</div>
+                </div>
+              </div>
+            `;
+          }).join('');
+        }
+      }
+    }
+
+    function buildQueueTableHTML(filteredMetrics, tileConf) {
+      return `
+        <table class="queue-table">
+          <thead>
+            <tr><th>Queue</th><th>In Queue</th><th>Available</th><th>On Call</th><th>Longest Wait</th></tr>
+          </thead>
+          <tbody>
+            ${filteredMetrics.map(queue => {
+              let resolvedName = queue.name;
+              if (resolvedName === 'Unknown Queue' && availableQueues.length > 0) {
+                const match = availableQueues.find(q => q.id === (queue.queueId || queue.id));
+                if (match) resolvedName = match.name;
+              }
+              const inQueueVal = queue.inQueue || 0;
+              const availableVal = queue.available || 0;
+              const longestWaitVal = queue.longestWait || 0;
+              const inQueueClass = getQueueMetricThresholdClass(inQueueVal, tileConf.inQueueWarn, tileConf.inQueueCrit, false);
+              const availableClass = getQueueMetricThresholdClass(availableVal, tileConf.availableWarn, tileConf.availableCrit, true);
+              const waitClass = getQueueMetricThresholdClass(longestWaitVal, tileConf.waitWarn, tileConf.waitCrit, false);
+              return `<tr>
+                <td title="${resolvedName}">${resolvedName}</td>
+                <td class="${inQueueClass}">${inQueueVal}</td>
+                <td class="${availableClass}">${availableVal}</td>
+                <td>${queue.onCall || 0}</td>
+                <td class="${waitClass}">${formatDuration(longestWaitVal)}</td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+
+    function updateQueueMetricsTileContent(tileEl, tileConf, queueMetrics) {
+      const selectedQueueIds = tileConf.queues || [];
+      let filteredMetrics = queueMetrics;
+      if (selectedQueueIds.length > 0) {
+        filteredMetrics = queueMetrics.filter(q => selectedQueueIds.includes(q.queueId || q.id));
+      }
+      const queueList = tileEl.querySelector('.queue-list');
+      if (queueList) {
+        if (filteredMetrics.length === 0 && queueMetrics.length === 0) {
+          queueList.innerHTML = '<div style="text-align:center;padding:40px;color:var(--muted)"><p>No queue data available</p></div>';
+        } else if (filteredMetrics.length === 0) {
+          queueList.innerHTML = '<div style="text-align:center;padding:40px;color:var(--muted)"><p>No queues match your filter</p></div>';
+        } else {
+          queueList.innerHTML = buildQueueTableHTML(filteredMetrics, tileConf);
+        }
+      }
+    }
+
+    function formatHMS(seconds) {
+      const s = Math.round(seconds);
+      const h = String(Math.floor(s / 3600)).padStart(2, '0');
+      const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+      const sec = String(s % 60).padStart(2, '0');
+      return `${h}:${m}:${sec}`;
+    }
+
+    // No hour segment - minutes just keep counting past 60 (oldest wait rarely reaches an hour)
+    function formatMS(seconds) {
+      const s = Math.round(seconds);
+      const m = String(Math.floor(s / 60)).padStart(2, '0');
+      const sec = String(s % 60).padStart(2, '0');
+      return `${m}:${sec}`;
+    }
+
+    function buildAgentPerfTableHTML(agents, filterText) {
+      const filtered = filterText
+        ? agents.filter(a => (a.name || a.username || '').toLowerCase().includes(filterText.toLowerCase()))
+        : agents;
+      if (filtered.length === 0) {
+        return '<div style="text-align:center;padding:40px;color:var(--muted)"><p>No agent data available</p></div>';
+      }
+      return `
+        <table class="queue-table">
+          <thead>
+            <tr><th>Agent</th><th>Handled</th><th>AHT</th><th>ACW</th><th>Transferred</th><th>Missed</th></tr>
+          </thead>
+          <tbody>
+            ${filtered.map(a => `<tr>
+              <td title="${a.name || a.username}">${a.name || a.username}</td>
+              <td>${a.handled || 0}</td>
+              <td>${formatHMS(a.avgHandleTime || 0)}</td>
+              <td>${formatHMS(a.avgAcw || 0)}</td>
+              <td>${a.transferred || 0}</td>
+              <td>${a.missed || 0}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+
+    function updateAgentPerformanceTileContent(tileEl, tileConf, agents) {
+      const container = tileEl.querySelector('.agent-perf-body');
+      if (!container) return;
+      const countEl = tileEl.querySelector('.agent-perf-count');
+      if (countEl) countEl.textContent = `(${agents.length})`;
+      const filterInput = tileEl.querySelector('.agent-perf-filter');
+      const filterText = filterInput ? filterInput.value : '';
+      container.innerHTML = buildAgentPerfTableHTML(agents, filterText);
+    }
+
+    function createAgentPerformanceTile(tileConf, agents) {
+      const tile = document.createElement('div');
+      tile.className = 'dashboard-tile';
+      tile.id = 'tile-' + tileConf.id;
+      tile.setAttribute('draggable', 'true');
+      const tileName = tileConf.name || 'Agent Performance';
+
+      tile.innerHTML = `
+        <div class="tile-header">
+          <h3>${tileName} <span class="agent-perf-count" style="font-weight:400;color:var(--text-muted)">(${agents.length})</span></h3>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <button class="tile-settings-btn" onclick="openTileSettings('${tileConf.id}')" title="Configure">⚙️</button>
+            <button class="tile-remove-btn" onclick="confirmRemoveTile('${tileConf.id}')" title="Remove tile">✕</button>
+          </div>
+        </div>
+        <div class="tile-content">
+          <input type="text" class="agent-perf-filter" placeholder="Filter agents..." 
+            oninput="filterAgentPerfTable('${tileConf.id}')"
+            style="width:100%;padding:6px 10px;margin-bottom:10px;border:1px solid var(--border);border-radius:6px;background:var(--panel);color:var(--text);font-size:13px;">
+          <div class="agent-perf-body" style="max-height:500px;overflow-y:auto;">
+            ${buildAgentPerfTableHTML(agents, '')}
+          </div>
+        </div>
+      `;
+      return tile;
+    }
+
+    function filterAgentPerfTable(tileId) {
+      const tileConf = tiles.find(t => t.id === tileId);
+      const tileEl = document.querySelector(`[data-tile-id="${tileId}"]`);
+      if (!tileEl || !tileConf) return;
+      const agents = agentPerfResults[tileId] || [];
+      const filterInput = tileEl.querySelector('.agent-perf-filter');
+      const container = tileEl.querySelector('.agent-perf-body');
+      if (container && filterInput) {
+        container.innerHTML = buildAgentPerfTableHTML(agents, filterInput.value);
+      }
+    }
+
+    // ===== Wallboard Tile =====
+    const WALLBOARD_METRICS_DEF = [
+      { key: 'online', label: 'Agents Online' },
+      { key: 'available', label: 'Agents Available' },
+      { key: 'inQueue', label: 'In Queue' },
+      { key: 'oldestWait', label: 'Oldest Wait' },
+      { key: 'onCall', label: 'On Call' },
+      { key: 'aht', label: 'Avg Handle Time' },
+      { key: 'asa', label: 'Avg Speed of Answer' },
+      { key: 'abandoned', label: 'Abandoned' },
+      { key: 'abandonRate', label: 'Abandon Rate' }
+    ];
+
+    function getWallboardCellClass(key, value, tileConf) {
+      const warn = tileConf['wb_' + key + '_warn'];
+      const crit = tileConf['wb_' + key + '_crit'];
+      if (warn == null && crit == null) return 'wb-neutral';
+      const inverse = (key === 'available' || key === 'online');
+      if (inverse) {
+        if (crit != null && value <= crit) return 'wb-red';
+        if (warn != null && value <= warn) return 'wb-amber';
+        return 'wb-green';
+      } else {
+        if (crit != null && value >= crit) return 'wb-red';
+        if (warn != null && value >= warn) return 'wb-amber';
+        return 'wb-green';
+      }
+    }
+
+    function formatWallboardValue(key, value, data) {
+      switch (key) {
+        case 'oldestWait':
+          return formatMS(value);
+        case 'aht': case 'asa':
+          return formatHMS(value);
+        case 'abandonRate':
+          return value + '%';
+        default:
+          return String(value);
+      }
+    }
+
+    function getWallboardSubtitle(key, data) {
+      if (key === 'available') return 'of ' + (data.online || 0) + ' online';
+      if (key === 'online') return (data.available || 0) + ' available';
+      return '';
+    }
+
+    function buildWallboardHTML(data, tileConf) {
+      const activeMetrics = tileConf.wallboardMetrics || ['available', 'inQueue', 'oldestWait', 'abandoned'];
+      return `<div class="wallboard-grid">${activeMetrics.map(key => {
+        const def = WALLBOARD_METRICS_DEF.find(m => m.key === key);
+        if (!def) return '';
+        const value = data[key] || 0;
+        const cellClass = getWallboardCellClass(key, value, tileConf);
+        const displayValue = formatWallboardValue(key, value, data);
+        const subtitle = getWallboardSubtitle(key, data);
+        return `<div class="wallboard-cell ${cellClass}">
+          <div class="wallboard-label">${def.label}</div>
+          <div class="wallboard-value">${displayValue}</div>
+          ${subtitle ? `<div class="wallboard-subtitle">${subtitle}</div>` : ''}
+        </div>`;
+      }).join('')}</div>`;
+    }
+
+    function createWallboardTile(tileConf, data) {
+      const tile = document.createElement('div');
+      tile.className = 'dashboard-tile';
+      tile.id = 'tile-' + tileConf.id;
+      tile.setAttribute('draggable', 'true');
+      const tileName = tileConf.name || 'Wallboard';
+      tile.innerHTML = `
+        <div class="tile-header">
+          <h3>${tileName}</h3>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <button class="tile-settings-btn" onclick="openTileSettings('${tileConf.id}')" title="Configure">⚙️</button>
+            <button class="tile-remove-btn" onclick="confirmRemoveTile('${tileConf.id}')" title="Remove tile">✕</button>
+          </div>
+        </div>
+        <div class="tile-content wallboard-content">
+          ${buildWallboardHTML(data, tileConf)}
+        </div>
+      `;
+      return tile;
+    }
+
+    function updateWallboardTileContent(tileEl, tileConf, data) {
+      const titleEl = tileEl.querySelector('.tile-header h3');
+      if (titleEl) titleEl.textContent = tileConf.name || 'Wallboard';
+      const content = tileEl.querySelector('.wallboard-content');
+      if (content) content.innerHTML = buildWallboardHTML(data, tileConf);
+    }
+
+    // ===== Queue Wallboard Tile (one contacts-in-queue cell per queue group) =====
+    function buildQueueWallboardHTML(tileConf, queueMetrics) {
+      const cellConfs = tileConf.qwCells || [];
+      if (cellConfs.length === 0) {
+        return '<div style="text-align:center;padding:24px;color:var(--muted)">No cells configured. Click ⚙️ to add cells.</div>';
+      }
+      const metricsById = {};
+      queueMetrics.forEach(q => { metricsById[q.queueId || q.id] = q; });
+      const perRow = Math.max(1, Math.min(12, tileConf.qwPerRow || 7));
+      const colorConf = { wb_inQueue_warn: tileConf.qw_warn, wb_inQueue_crit: tileConf.qw_crit };
+
+      const cells = cellConfs.map(cell => {
+        const ids = cell.queues || [];
+        const value = ids.reduce((sum, id) => sum + ((metricsById[id] || {}).inQueue || 0), 0);
+        let name = cell.name;
+        if (!name) {
+          const only = ids.length === 1 ? ids[0] : null;
+          const known = only ? availableQueues.find(q => q.id === only) : null;
+          name = only ? (known ? known.name : only) : `${ids.length} queues`;
+        }
+        const cellClass = getWallboardCellClass('inQueue', value, colorConf);
+        return `<div class="wallboard-cell ${cellClass}" title="${String(name).replace(/"/g, '&quot;')}">
+          <div class="wallboard-label qw-label">${name}</div>
+          <div class="wallboard-value">${value}</div>
+        </div>`;
+      }).join('');
+
+      return `<div class="wallboard-grid" style="grid-template-columns: repeat(${perRow}, minmax(0, 1fr));">${cells}</div>`;
+    }
+
+    function createQueueWallboardTile(tileConf, queueMetrics) {
+      const tile = document.createElement('div');
+      tile.className = 'dashboard-tile';
+      tile.id = 'tile-' + tileConf.id;
+      tile.setAttribute('draggable', 'true');
+      const tileName = tileConf.name || 'Queue Wallboard';
+      tile.innerHTML = `
+        <div class="tile-header">
+          <h3>${tileName}</h3>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <button class="tile-settings-btn" onclick="openTileSettings('${tileConf.id}')" title="Configure">⚙️</button>
+            <button class="tile-remove-btn" onclick="confirmRemoveTile('${tileConf.id}')" title="Remove tile">✕</button>
+          </div>
+        </div>
+        <div class="tile-content queue-wallboard-content">
+          ${buildQueueWallboardHTML(tileConf, queueMetrics)}
+        </div>
+      `;
+      return tile;
+    }
+
+    function updateQueueWallboardTileContent(tileEl, tileConf, queueMetrics) {
+      const titleEl = tileEl.querySelector('.tile-header h3');
+      if (titleEl) titleEl.textContent = tileConf.name || 'Queue Wallboard';
+      const content = tileEl.querySelector('.queue-wallboard-content');
+      if (content) content.innerHTML = buildQueueWallboardHTML(tileConf, queueMetrics);
+    }
+
+    // ===== Queue Stat Tile =====
+    const QS_METRIC_LABELS = {
+      inQueue: 'Contacts In Queue',
+      available: 'Agents Available',
+      onCall: 'Agents On Call',
+      longestWait: 'Longest Wait',
+      aht: 'Avg Handle Time',
+      abandoned: 'Abandon Rate'
+    };
+
+    function getQueueStatRawValue(metric, queueMetrics, selectedQueueIds) {
+      let filtered = queueMetrics;
+      if (selectedQueueIds && selectedQueueIds.length > 0) {
+        filtered = queueMetrics.filter(q => selectedQueueIds.includes(q.queueId || q.id));
+      }
+      if (filtered.length === 0) return 0;
+      if (metric === 'longestWait') return Math.max(0, ...filtered.map(q => q.longestWait || 0));
+      if (metric === 'aht') {
+        const withAht = filtered.filter(q => (q.aht || 0) > 0);
+        if (withAht.length === 0) return 0;
+        return Math.round(withAht.reduce((sum, q) => sum + (q.aht || 0), 0) / withAht.length);
+      }
+      return filtered.reduce((sum, q) => sum + (q[metric] || 0), 0);
+    }
+
+    function getQueueStatAbandonRate(queueMetrics, selectedQueueIds) {
+      let filtered = queueMetrics;
+      if (selectedQueueIds && selectedQueueIds.length > 0) {
+        filtered = queueMetrics.filter(q => selectedQueueIds.includes(q.queueId || q.id));
+      }
+      const totalAbandoned = filtered.reduce((sum, q) => sum + (q.abandoned || 0), 0);
+      const totalQueued = filtered.reduce((sum, q) => sum + (q.queued || 0), 0);
+      return totalQueued > 0 ? Math.round((totalAbandoned / totalQueued) * 100) : 0;
+    }
+
+    function getQueueStatColorClass(metric, rawValue, tileConf) {
+      const warn = tileConf.qs_warn;
+      const crit = tileConf.qs_crit;
+      if (warn == null && crit == null) return 'qs-green';
+      const inverse = (metric === 'available');
+      if (inverse) {
+        if (crit != null && rawValue <= crit) return 'qs-red';
+        if (warn != null && rawValue <= warn) return 'qs-amber';
+      } else {
+        if (crit != null && rawValue >= crit) return 'qs-red';
+        if (warn != null && rawValue >= warn) return 'qs-amber';
+      }
+      return 'qs-green';
+    }
+
+    function buildQueueStatHTML(tileConf, queueMetrics) {
+      const metric = tileConf.qsMetric || 'inQueue';
+      const selectedQueueIds = tileConf.queues || [];
+      const rawValue = getQueueStatRawValue(metric, queueMetrics, selectedQueueIds);
+      const displayValue = (metric === 'longestWait' || metric === 'aht') ? formatDuration(rawValue) : rawValue;
+      const colorClass = getQueueStatColorClass(metric, rawValue, tileConf);
+      const subtitle = metric === 'abandoned' ? `${getQueueStatAbandonRate(queueMetrics, selectedQueueIds)}% abandon rate` : '';
+
+      let queueLabel = 'All Queues';
+      if (selectedQueueIds.length === 1) {
+        const aq = availableQueues.find(q => q.id === selectedQueueIds[0]);
+        queueLabel = aq ? aq.name : selectedQueueIds[0];
+      } else if (selectedQueueIds.length > 1) {
+        queueLabel = `${selectedQueueIds.length} queues`;
+      }
+
+      return `
+        <div class="queue-stat-content ${colorClass}">
+          <div class="queue-stat-queue-name">${queueLabel}</div>
+          <div class="queue-stat-value">${displayValue}</div>
+          <div class="queue-stat-metric-label">${QS_METRIC_LABELS[metric] || metric}</div>
+          ${subtitle ? `<div class="queue-stat-subtitle">${subtitle}</div>` : ''}
+        </div>
+      `;
+    }
+
+    function createQueueStatTile(tileConf, queueMetrics) {
+      const tile = document.createElement('div');
+      tile.className = 'dashboard-tile';
+      tile.id = 'tile-' + tileConf.id;
+      tile.setAttribute('draggable', 'true');
+      const tileName = tileConf.name || 'Queue Stat';
+      tile.innerHTML = `
+        <div class="tile-header">
+          <h3>${tileName}</h3>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <button class="tile-settings-btn" onclick="openTileSettings('${tileConf.id}')" title="Configure">⚙️</button>
+            <button class="tile-remove-btn" onclick="confirmRemoveTile('${tileConf.id}')" title="Remove tile">✕</button>
+          </div>
+        </div>
+        ${buildQueueStatHTML(tileConf, queueMetrics)}
+      `;
+      return tile;
+    }
+
+    function updateQueueStatTileContent(tileEl, tileConf, queueMetrics) {
+      const existing = tileEl.querySelector('.queue-stat-content');
+      if (existing) {
+        const tmp = document.createElement('div');
+        tmp.innerHTML = buildQueueStatHTML(tileConf, queueMetrics);
+        existing.replaceWith(tmp.firstElementChild);
+      }
+    }
+
+    function updateCallStatsTileContent(tileEl, tileConf, callStats) {
+      const stats = [
+        { selector: '.stat-value:nth-of-type(1)', value: callStats.totalCalls || 0 },
+        { selector: '.stat-value:nth-of-type(2)', value: callStats.answered || 0 },
+        { selector: '.stat-value:nth-of-type(3)', value: callStats.abandoned || 0 },
+        { selector: '.stat-value:nth-of-type(4)', value: formatDuration(callStats.avgWaitTime || 0) }
+      ];
+      
+      stats.forEach(stat => {
+        const el = tileEl.querySelector(stat.selector);
+        if (el) el.textContent = stat.value;
+      });
+    }
+
+    function updateServiceLevelTileContent(tileEl, tileConf, serviceLevel) {
+      const percentage = serviceLevel.percentage || 0;
+      const target = tileConf.target || 80;
+      const threshold = tileConf.threshold || 30;
+      const statusClass = percentage >= target ? 'good' : percentage >= (target * 0.75) ? 'warning' : 'critical';
+      
+      // Update percentage circle
+      const circleProgress = tileEl.querySelector('.circle-progress');
+      if (circleProgress) {
+        circleProgress.setAttribute('stroke-dasharray', `${percentage * 2.827}, 282.7`);
+      }
+      
+      // Update percentage text
+      const percentageEl = tileEl.querySelector('.service-level-percentage');
+      if (percentageEl) percentageEl.textContent = percentage + '%';
+      
+      // Update status class
+      const chart = tileEl.querySelector('.service-level-chart');
+      if (chart) {
+        chart.classList.remove('good', 'warning', 'critical');
+        chart.classList.add(statusClass);
+      }
+      
+      // Update details
+      const details = tileEl.querySelectorAll('.detail-value');
+      if (details.length >= 2) {
+        details[0].textContent = target + '%';
+        details[1].textContent = threshold + 's';
+      }
+    }
+
+    // ===== UI Rendering =====
+    function populateQueueDropdown(queues) {
+      // Queue dropdown removed - preferences are now per-tile
+      // This function kept for compatibility but does nothing
+    }
+
+    function renderDashboard() {
+      const grid = document.getElementById('dashboardGrid');
+      
+      // Destroy existing chart instances before clearing grid
+      Object.values(chartInstances).forEach(chart => { try { chart.destroy(); } catch(e) {} });
+      chartInstances = {};
+      
+      grid.innerHTML = '';
+      grid.removeAttribute('data-tile-signature');
+      
+      if (tiles.length === 0) {
+        grid.style.display = 'flex';
+        grid.style.justifyContent = 'center';
+        grid.style.alignItems = 'flex-start';
+        grid.style.width = '100%';
+        if (isEditor) {
+          grid.innerHTML = `
+            <div style="width: 100%; max-width: 560px; text-align: center; padding: 80px 40px; color: var(--muted);">
+              <div style="font-size: 80px; margin-bottom: 24px;">📊</div>
+              <h2 style="color: var(--text); margin-bottom: 16px; font-size: 24px;">No Dashboard Selected</h2>
+              <p style="margin-bottom: 12px; font-size: 16px;">Select a saved dashboard from the dropdown above, or create a new one.</p>
+              <div style="text-align: left; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 24px 32px; margin-top: 24px;">
+                <h4 style="color: var(--text); margin: 0 0 12px 0;">Creating a new dashboard</h4>
+                <ol style="margin: 0; padding-left: 20px; line-height: 2.2; font-size: 14px; color: var(--text-secondary);">
+                  <li>Click <strong>⚙️ Configure</strong> to add tiles</li>
+                  <li>Click each tile's <strong>⚙️</strong> button to assign queues</li>
+                  <li>Click <strong>💾 Save As...</strong> to name and save the dashboard</li>
+                </ol>
+              </div>
+            </div>
+          `;
+        } else {
+          const hasDashboards = Object.keys(dashboardProfiles).length > 0;
+          grid.innerHTML = `
+            <div style="width: 100%; max-width: 560px; text-align: center; padding: 80px 40px; color: var(--muted);">
+              <div style="font-size: 80px; margin-bottom: 24px;">📊</div>
+              <h2 style="color: var(--text); margin-bottom: 16px; font-size: 24px;">Welcome to the Real-Time Dashboard</h2>
+              ${hasDashboards ? `
+                <div style="text-align: left; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 24px 32px; margin-top: 24px;">
+                  <h4 style="color: var(--text); margin: 0 0 12px 0;">Getting Started</h4>
+                  <ul style="margin: 0; padding-left: 20px; line-height: 2.2; font-size: 14px; color: var(--text-secondary);">
+                    <li>Select a dashboard from the <strong style="color: var(--text);">Dashboard</strong> dropdown above</li>
+                    <li>Drag tiles to <strong style="color: var(--text);">rearrange</strong> your layout — saved locally</li>
+                    <li>Use the <strong style="color: var(--text);">Region</strong> dropdown to switch Connect instances</li>
+                    <li>Auto-refresh keeps data live — adjust the interval above</li>
+                  </ul>
+                </div>
+              ` : `
+                <div style="text-align: left; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 24px 32px; margin-top: 24px;">
+                  <h4 style="color: var(--text); margin: 0 0 12px 0;">No Dashboards Assigned</h4>
+                  <p style="margin: 0; line-height: 1.8; font-size: 14px; color: var(--text-secondary);">You don't have any dashboards assigned to your account yet. Please contact your administrator to get access.</p>
+                </div>
+              `}
+            </div>
+          `;
+        }
+        return;
+      }
+      
+      grid.style.display = 'grid';
+      grid.style.justifyContent = '';
+      grid.style.alignItems = '';
+      grid.style.width = '';
+      
+      if (!dashboardData) {
+        dashboardData = {
+          agents: [],
+          queueMetrics: [],
+          callStats: { totalCalls: 0, answered: 0, abandoned: 0, avgWaitTime: 0 },
+          serviceLevel: { percentage: 0, target: 80, threshold: 30 }
+        };
+      }
+
+      tiles.forEach(tileConf => {
+        let tileEl;
+        switch(tileConf.type) {
+          case 'agents':
+            tileEl = createAgentStatusTile(tileConf, agentResults[tileConf.id] || []);
+            break;
+          case 'queueMetrics':
+            tileEl = createQueueMetricsTile(tileConf, dashboardData.queueMetrics || []);
+            break;
+          case 'callStats':
+            tileEl = createCallStatsTile(tileConf, callStatsResults[tileConf.id] || {});
+            break;
+          case 'serviceLevel':
+            const slData = serviceLevelResults[tileConf.id] || dashboardData.serviceLevel || {};
+            tileEl = createServiceLevelTile(tileConf, slData);
+            break;
+          case 'callChart':
+            const chartData = chartResults[tileConf.id] || { dataPoints: [] };
+            tileEl = createCallChartTile(tileConf, chartData);
+            break;
+          case 'agentPerformance':
+            tileEl = createAgentPerformanceTile(tileConf, agentPerfResults[tileConf.id] || []);
+            break;
+          case 'wallboard':
+            tileEl = createWallboardTile(tileConf, wallboardResults[tileConf.id] || {});
+            break;
+          case 'queueStat':
+            tileEl = createQueueStatTile(tileConf, dashboardData.queueMetrics || []);
+            break;
+          case 'queueWallboard':
+            tileEl = createQueueWallboardTile(tileConf, dashboardData.queueMetrics || []);
+            break;
+        }
+        if (tileEl) {
+          tileEl.style.gridColumn = `span ${tileConf.size || 6}`;
+          if (tileConf.rowSpan) {
+            tileEl.style.gridRowEnd = `span ${tileConf.rowSpan}`;
+            tileEl.setAttribute('data-manual-rows', '1');
+          }
+          tileEl.setAttribute('data-tile-id', tileConf.id);
+          addResizeHandle(tileEl);
+          setupDragHandlers(tileEl);
+          grid.appendChild(tileEl);
+        }
+      });
+      
+      // Initialize Chart.js instances after tiles are in DOM
+      tiles.forEach(tileConf => {
+        if (tileConf.type === 'callChart') {
+          const chartData = chartResults[tileConf.id] || { dataPoints: [] };
+          initChartInstance(tileConf.id, chartData);
+        }
+      });
+
+      // Record which tiles (id + type) are now rendered, so fetchDashboardData()
+      // can tell whether a later refresh is safe to update in place, or whether
+      // the dashboard/profile changed and a full rebuild is required.
+      grid.setAttribute('data-tile-signature', tiles.map(t => t.id + ':' + t.type).join('|'));
+
+      // Calculate row spans for masonry layout
+      resizeTileRows();
+    }
+
+    function resizeTileRows() {
+      const grid = document.getElementById('dashboardGrid');
+      if (!grid || grid.children.length === 0) return;
+      const rowGap = 10;
+      const rowHeight = 10;
+      Array.from(grid.children).forEach(tile => {
+        // Skip tiles with a manual row span override
+        if (tile.hasAttribute('data-manual-rows')) return;
+        tile.style.gridRowEnd = '';
+        const contentHeight = tile.scrollHeight;
+        const span = Math.ceil((contentHeight + rowGap) / (rowHeight + rowGap));
+        tile.style.gridRowEnd = `span ${span}`;
+      });
+    }
+
+    // ===== Tile Resize =====
+    let resizingTile = null;
+    let resizeStartX = 0;
+    let resizeStartY = 0;
+    let resizeStartCols = 0;
+    let resizeStartRows = 0;
+
+    function addResizeHandle(tileEl) {
+      const handle = document.createElement('div');
+      handle.className = 'tile-resize-handle';
+      handle.title = 'Drag to resize';
+      handle.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        resizingTile = tileEl;
+        const tileId = tileEl.getAttribute('data-tile-id');
+        const tileConf = tiles.find(t => t.id === tileId);
+        resizeStartX = e.clientX;
+        resizeStartY = e.clientY;
+        resizeStartCols = tileConf ? (tileConf.size || 6) : 6;
+        // Capture current row span as starting point
+        const currentRowSpan = tileEl.style.gridRowEnd ? parseInt(tileEl.style.gridRowEnd.replace('span ', '')) : 0;
+        resizeStartRows = currentRowSpan || Math.ceil(tileEl.offsetHeight / 20);
+        tileEl.classList.add('resizing');
+        tileEl.setAttribute('draggable', 'false');
+        document.addEventListener('mousemove', handleResize);
+        document.addEventListener('mouseup', stopResize);
+      });
+      tileEl.appendChild(handle);
+    }
+
+    function handleResize(e) {
+      if (!resizingTile) return;
+      const grid = document.getElementById('dashboardGrid');
+      const gridWidth = grid.offsetWidth;
+      const colWidth = gridWidth / 12;
+      const rowUnit = 20; // rowHeight(10) + rowGap(10)
+
+      const dx = e.clientX - resizeStartX;
+      const dy = e.clientY - resizeStartY;
+
+      const deltaCols = Math.round(dx / colWidth);
+      const deltaRows = Math.round(dy / rowUnit);
+
+      const newCols = Math.max(2, Math.min(12, resizeStartCols + deltaCols));
+      const newRows = Math.max(3, resizeStartRows + deltaRows);
+
+      resizingTile.style.gridColumn = `span ${newCols}`;
+      resizingTile.style.gridRowEnd = `span ${newRows}`;
+      resizingTile.setAttribute('data-pending-size', newCols);
+      resizingTile.setAttribute('data-pending-rows', newRows);
+      resizingTile.setAttribute('data-manual-rows', '1');
+    }
+
+    function stopResize() {
+      if (!resizingTile) return;
+      document.removeEventListener('mousemove', handleResize);
+      document.removeEventListener('mouseup', stopResize);
+      resizingTile.classList.remove('resizing');
+      resizingTile.setAttribute('draggable', 'true');
+
+      const tileId = resizingTile.getAttribute('data-tile-id');
+      const tileConf = tiles.find(t => t.id === tileId);
+      const pendingSize = parseInt(resizingTile.getAttribute('data-pending-size'));
+      const pendingRows = parseInt(resizingTile.getAttribute('data-pending-rows'));
+
+      if (tileConf) {
+        if (pendingSize) tileConf.size = pendingSize;
+        if (pendingRows) {
+          tileConf.rowSpan = pendingRows;
+        } else {
+          // User only dragged horizontally — clear manual override
+          delete tileConf.rowSpan;
+          resizingTile.removeAttribute('data-manual-rows');
+        }
+        saveLocalCustomizations(currentProfileName);
+      }
+      resizingTile.removeAttribute('data-pending-size');
+      resizingTile.removeAttribute('data-pending-rows');
+      resizingTile = null;
+      resizeTileRows();
+    }
+
+    // ===== Drag & Drop =====
+    function setupDragHandlers(tileEl) {
+      tileEl.addEventListener('dragstart', (e) => {
+        draggedTile = tileEl;
+        tileEl.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', tileEl.getAttribute('data-tile-id'));
+      });
+
+      tileEl.addEventListener('dragend', () => {
+        draggedTile = null;
+        tileEl.classList.remove('dragging');
+        document.querySelectorAll('.dashboard-tile.drag-over').forEach(el => el.classList.remove('drag-over'));
+      });
+
+      tileEl.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        if (draggedTile && draggedTile !== tileEl) {
+          tileEl.classList.add('drag-over');
+        }
+      });
+
+      tileEl.addEventListener('dragleave', () => {
+        tileEl.classList.remove('drag-over');
+      });
+
+      tileEl.addEventListener('drop', (e) => {
+        e.preventDefault();
+        tileEl.classList.remove('drag-over');
+        if (!draggedTile || draggedTile === tileEl) return;
+
+        const fromId = draggedTile.getAttribute('data-tile-id');
+        const toId = tileEl.getAttribute('data-tile-id');
+        const fromIdx = tiles.findIndex(t => t.id === fromId);
+        const toIdx = tiles.findIndex(t => t.id === toId);
+
+        if (fromIdx === -1 || toIdx === -1) return;
+
+        const [moved] = tiles.splice(fromIdx, 1);
+        tiles.splice(toIdx, 0, moved);
+
+        renderDashboard();
+        saveLocalCustomizations(currentProfileName);
+      });
+    }
+
+    function createAgentStatusTile(tileConf, agents) {
+      const tile = document.createElement('div');
+      tile.className = 'dashboard-tile';
+      tile.id = 'tile-' + tileConf.id;
+      tile.setAttribute('draggable', 'true');
+      
+      const tileName = tileConf.name || 'Agent Status';
+      
+      // Filter out offline/logged out agents
+      const activeAgents = agents.filter(agent => 
+        agent.status !== 'Offline' && agent.status !== 'LoggedOut'
+      );
+
+      let html = `
+        <div class="tile-header">
+          <h3>${tileName}</h3>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span class="tile-count">${activeAgents.length} agents</span>
+            <button class="tile-settings-btn" onclick="openTileSettings('${tileConf.id}')" title="Configure">⚙️</button>
+            <button class="tile-remove-btn" onclick="confirmRemoveTile('${tileConf.id}')" title="Remove tile">✕</button>
+          </div>
+        </div>
+        <div class="tile-content">
+          <div class="agent-grid">
+      `;
+
+      if (activeAgents.length === 0) {
+        html += `
+          <div style="text-align: center; padding: 40px; color: var(--muted); grid-column: 1 / -1;">
+            <p>No agents available</p>
+            <p style="font-size: 13px; margin-top: 8px;">Click ⚙️ to configure queues for this tile</p>
+          </div>
+        `;
+      } else {
+        activeAgents.forEach(agent => {
+        const statusClass = getAgentStatusClass(agent.status);
+        const statusDuration = formatDuration(agent.statusDuration);
+        
+        html += `
+          <div class="agent-card ${statusClass}">
+            <div class="agent-icon">👤</div>
+            <div class="agent-info">
+              <div class="agent-name">${agent.name}</div>
+              <div class="agent-status">${agent.status}</div>
+              <div class="agent-duration">${statusDuration}</div>
+            </div>
+          </div>
+        `;
+      });
+      }
+
+      html += `
+          </div>
+        </div>
+      `;
+      
+      tile.innerHTML = html;
+      return tile;
+    }
+
+    function getQueueMetricThresholdClass(value, warnThreshold, critThreshold, inverse) {
+      // inverse=true: below threshold is bad (e.g., Available Agents)
+      // inverse=false: above threshold is bad (e.g., In Queue, Longest Wait)
+      if (warnThreshold == null && critThreshold == null) return '';
+      if (inverse) {
+        if (critThreshold != null && value <= critThreshold) return 'threshold-critical';
+        if (warnThreshold != null && value <= warnThreshold) return 'threshold-warning';
+      } else {
+        if (critThreshold != null && value >= critThreshold) return 'threshold-critical';
+        if (warnThreshold != null && value >= warnThreshold) return 'threshold-warning';
+      }
+      return '';
+    }
+
+    function createQueueMetricsTile(tileConf, queueMetrics) {
+      const tile = document.createElement('div');
+      tile.className = 'dashboard-tile';
+      tile.id = 'tile-' + tileConf.id;
+      tile.setAttribute('draggable', 'true');
+      
+      const tileName = tileConf.name || 'Queue Metrics';
+      const selectedQueueIds = tileConf.queues || [];
+      
+      // Filter metrics to only show configured queues, or show all if none configured
+      let filteredMetrics = queueMetrics;
+      if (selectedQueueIds.length > 0) {
+        filteredMetrics = queueMetrics.filter(q => {
+          return selectedQueueIds.includes(q.queueId || q.id);
+        });
+      }
+      
+      let html = `
+        <div class="tile-header">
+          <h3>${tileName}</h3>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <button class="tile-settings-btn" onclick="openTileSettings('${tileConf.id}')" title="Configure">⚙️</button>
+            <button class="tile-remove-btn" onclick="confirmRemoveTile('${tileConf.id}')" title="Remove tile">✕</button>
+          </div>
+        </div>
+        <div class="tile-content">
+          <div class="queue-list">
+      `;
+
+      if (filteredMetrics.length === 0 && queueMetrics.length === 0) {
+        html += '<div style="text-align:center;padding:40px;color:var(--muted)"><p>No queue data available</p></div>';
+      } else if (filteredMetrics.length === 0) {
+        html += '<div style="text-align:center;padding:40px;color:var(--muted)"><p>No queues match your filter</p><p style="font-size:13px;margin-top:8px">Click ⚙️ to configure queues for this tile</p></div>';
+      } else {
+        html += buildQueueTableHTML(filteredMetrics, tileConf);
+      }
+
+      html += `
+          </div>
+        </div>
+      `;
+      
+      tile.innerHTML = html;
+      return tile;
+    }
+
+    function createCallStatsTile(tileConf, callStats) {
+      const tile = document.createElement('div');
+      tile.className = 'dashboard-tile';
+      tile.id = 'tile-' + tileConf.id;
+      tile.setAttribute('draggable', 'true');
+      
+      const tileName = tileConf.name || 'Call Statistics';
+      
+      tile.innerHTML = `
+        <div class="tile-header">
+          <h3>${tileName}</h3>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <button class="tile-settings-btn" onclick="openTileSettings('${tileConf.id}')" title="Configure">⚙️</button>
+            <button class="tile-remove-btn" onclick="confirmRemoveTile('${tileConf.id}')" title="Remove tile">✕</button>
+          </div>
+        </div>
+        <div class="tile-content">
+          <div class="stats-grid">
+            <div class="stat-card">
+              <div class="stat-icon">📞</div>
+              <div class="stat-info">
+                <div class="stat-value">${callStats.totalCalls || 0}</div>
+                <div class="stat-label">Total Calls</div>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon">✅</div>
+              <div class="stat-info">
+                <div class="stat-value">${callStats.answered || 0}</div>
+                <div class="stat-label">Answered</div>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon">❌</div>
+              <div class="stat-info">
+                <div class="stat-value">${callStats.abandoned || 0}</div>
+                <div class="stat-label">Abandoned</div>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon">⏱️</div>
+              <div class="stat-info">
+                <div class="stat-value">${formatDuration(callStats.avgWaitTime || 0)}</div>
+                <div class="stat-label">Avg Wait Time</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+      
+      return tile;
+    }
+
+    function createServiceLevelTile(tileConf, serviceLevel) {
+      const tile = document.createElement('div');
+      tile.className = 'dashboard-tile';
+      tile.id = 'tile-' + tileConf.id;
+      tile.setAttribute('draggable', 'true');
+      
+      const tileName = tileConf.name || 'Service Level';
+      const percentage = serviceLevel.percentage || 0;
+      const target = tileConf.target || 80;
+      const threshold = tileConf.threshold || 30;
+      const statusClass = percentage >= target ? 'good' : percentage >= (target * 0.75) ? 'warning' : 'critical';
+      
+      tile.innerHTML = `
+        <div class="tile-header">
+          <h3>${tileName}</h3>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <button class="tile-settings-btn" onclick="openTileSettings('${tileConf.id}')" title="Configure">⚙️</button>
+            <button class="tile-remove-btn" onclick="confirmRemoveTile('${tileConf.id}')" title="Remove tile">✕</button>
+          </div>
+        </div>
+        <div class="tile-content">
+          <div class="service-level-display">
+            <div class="service-level-chart ${statusClass}">
+              <svg viewBox="0 0 100 100" class="circular-chart">
+                <circle class="circle-bg" cx="50" cy="50" r="45"></circle>
+                <circle class="circle-progress" cx="50" cy="50" r="45" 
+                        stroke-dasharray="${percentage * 2.827}, 282.7"></circle>
+              </svg>
+              <div class="service-level-percentage">${percentage}%</div>
+            </div>
+            <div class="service-level-details">
+              <div class="detail-item">
+                <span class="detail-label">Target:</span>
+                <span class="detail-value">${target}%</span>
+              </div>
+              <div class="detail-item">
+                <span class="detail-label">Threshold:</span>
+                <span class="detail-value">${threshold}s</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+      
+      return tile;
+    }
+
+    // ===== Call Volume Chart Tile =====
+    function createCallChartTile(tileConf, chartData) {
+      const tile = document.createElement('div');
+      tile.className = 'dashboard-tile';
+      tile.id = 'tile-' + tileConf.id;
+      tile.setAttribute('draggable', 'true');
+      
+      const tileName = tileConf.name || 'Call Volume';
+      const currentRange = tileConf.chartTimeRange || 'currentWeek';
+      
+      tile.innerHTML = `
+        <div class="tile-header">
+          <h3>${tileName}</h3>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <select class="chart-time-range" onchange="changeChartTimeRange('${tileConf.id}', this.value)" title="Time Range">
+              <option value="today" ${currentRange === 'today' ? 'selected' : ''}>Today</option>
+              <option value="currentWeek" ${currentRange === 'currentWeek' ? 'selected' : ''}>Current Week</option>
+              <option value="lastWeek" ${currentRange === 'lastWeek' ? 'selected' : ''}>Last Week</option>
+              <option value="currentMonth" ${currentRange === 'currentMonth' ? 'selected' : ''}>Current Month</option>
+              <option value="lastMonth" ${currentRange === 'lastMonth' ? 'selected' : ''}>Last Month</option>
+            </select>
+            <button class="tile-settings-btn" onclick="openTileSettings('${tileConf.id}')" title="Configure">⚙️</button>
+            <button class="tile-remove-btn" onclick="confirmRemoveTile('${tileConf.id}')" title="Remove tile">✕</button>
+          </div>
+        </div>
+        <div class="tile-content">
+          <p class="chart-subtitle">Volume of contacts</p>
+          ${chartData.dataPoints.length === 0
+            ? '<div class="chart-empty-state"><p>No data available for this time range</p></div>'
+            : `<div class="chart-container"><canvas id="chart-${tileConf.id}"></canvas></div>`}
+        </div>
+      `;
+      
+      return tile;
+    }
+
+    function initChartInstance(tileId, chartData) {
+      const canvas = document.getElementById('chart-' + tileId);
+      if (!canvas) return;
+      
+      // Destroy existing instance if any
+      if (chartInstances[tileId]) {
+        try { chartInstances[tileId].destroy(); } catch(e) {}
+      }
+      
+      const dataPoints = chartData.dataPoints || [];
+      if (dataPoints.length === 0) return;
+      
+      const style = getComputedStyle(document.documentElement);
+      const textColor = style.getPropertyValue('--text').trim() || '#1f2937';
+      const mutedColor = style.getPropertyValue('--muted').trim() || '#6b7280';
+      const borderColor = style.getPropertyValue('--border').trim() || '#d1d5db';
+      
+      const ctx = canvas.getContext('2d');
+      chartInstances[tileId] = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: dataPoints.map(p => formatChartLabel(p.timestamp, chartData.granularity)),
+          datasets: [
+            {
+              label: 'Inbound',
+              data: dataPoints.map(p => p.inbound),
+              borderColor: '#10b981',
+              backgroundColor: 'rgba(16, 185, 129, 0.08)',
+              tension: 0.3,
+              fill: true,
+              pointRadius: dataPoints.length > 50 ? 0 : 3,
+              pointHoverRadius: 5,
+              borderWidth: 2
+            },
+            {
+              label: 'Outbound',
+              data: dataPoints.map(p => p.outbound),
+              borderColor: '#3b82f6',
+              backgroundColor: 'rgba(59, 130, 246, 0.08)',
+              tension: 0.3,
+              fill: true,
+              pointRadius: dataPoints.length > 50 ? 0 : 3,
+              pointHoverRadius: 5,
+              borderWidth: 2
+            },
+            {
+              label: 'Abandoned',
+              data: dataPoints.map(p => p.abandoned),
+              borderColor: '#ef4444',
+              backgroundColor: 'rgba(239, 68, 68, 0.08)',
+              tension: 0.3,
+              fill: true,
+              pointRadius: dataPoints.length > 50 ? 0 : 3,
+              pointHoverRadius: 5,
+              borderWidth: 2
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              position: 'bottom',
+              labels: {
+                usePointStyle: true,
+                pointStyle: 'line',
+                padding: 16,
+                color: textColor,
+                font: { size: 12 }
+              }
+            },
+            tooltip: {
+              mode: 'index',
+              intersect: false,
+              backgroundColor: 'rgba(0,0,0,0.8)',
+              titleFont: { size: 13 },
+              bodyFont: { size: 12 },
+              padding: 10,
+              cornerRadius: 6
+            }
+          },
+          scales: {
+            x: {
+              ticks: {
+                maxRotation: 45,
+                autoSkip: true,
+                maxTicksLimit: 12,
+                color: mutedColor,
+                font: { size: 11 }
+              },
+              grid: {
+                color: borderColor + '40'
+              }
+            },
+            y: {
+              beginAtZero: true,
+              ticks: {
+                precision: 0,
+                color: mutedColor,
+                font: { size: 11 }
+              },
+              grid: {
+                color: borderColor + '40'
+              }
+            }
+          },
+          interaction: {
+            mode: 'nearest',
+            axis: 'x',
+            intersect: false
+          }
+        }
+      });
+    }
+
+    function updateCallChartTileContent(tileEl, tileConf, chartData) {
+      const dataPoints = chartData.dataPoints || [];
+      const content = tileEl.querySelector('.tile-content');
+      if (!content) return;
+      const container = content.querySelector('.chart-container');
+      const emptyState = content.querySelector('.chart-empty-state');
+
+      if (dataPoints.length === 0) {
+        // Collapse to a compact placeholder instead of reserving the full chart height
+        if (chartInstances[tileConf.id]) {
+          try { chartInstances[tileConf.id].destroy(); } catch(e) {}
+          delete chartInstances[tileConf.id];
+        }
+        if (container) container.remove();
+        if (!emptyState) {
+          content.insertAdjacentHTML('beforeend', '<div class="chart-empty-state"><p>No data available for this time range</p></div>');
+        }
+        return;
+      }
+
+      if (emptyState) emptyState.remove();
+
+      if (!container) {
+        content.insertAdjacentHTML('beforeend', `<div class="chart-container"><canvas id="chart-${tileConf.id}"></canvas></div>`);
+        initChartInstance(tileConf.id, chartData);
+        return;
+      }
+
+      const chart = chartInstances[tileConf.id];
+      if (chart) {
+        // Update existing chart data (smooth, no flash)
+        chart.data.labels = dataPoints.map(p => formatChartLabel(p.timestamp, chartData.granularity));
+        chart.data.datasets[0].data = dataPoints.map(p => p.inbound);
+        chart.data.datasets[1].data = dataPoints.map(p => p.outbound);
+        chart.data.datasets[2].data = dataPoints.map(p => p.abandoned);
+        // Adjust point radius based on data volume
+        const radius = dataPoints.length > 50 ? 0 : 3;
+        chart.data.datasets.forEach(ds => { ds.pointRadius = radius; });
+        chart.update('none');
+      } else {
+        // Chart not initialized yet, create it
+        initChartInstance(tileConf.id, chartData);
+      }
+    }
+
+    async function changeChartTimeRange(tileId, timeRange) {
+      const tileConf = tiles.find(t => t.id === tileId);
+      if (!tileConf) return;
+      
+      tileConf.chartTimeRange = timeRange;
+      
+      const lambdaUrl = LAMBDA_URLS[currentRegion];
+      
+      // Collect queues - use tile's queues or all queues from all tiles
+      const tileQueues = tileConf.queues && tileConf.queues.length > 0
+        ? tileConf.queues.join(',')
+        : '';
+      
+      try {
+        const url = `${lambdaUrl}?action=getCallVolumeChart&region=${currentRegion}&queues=${tileQueues}&timeRange=${timeRange}&timezone=${encodeURIComponent(timezone)}`;
+        const resp = await fetch(url, {
+          headers: authHeaders()
+        });
+        if (resp.ok) {
+          chartResults[tileId] = await resp.json();
+          const tileEl = document.querySelector(`[data-tile-id="${tileId}"]`);
+          if (tileEl) updateCallChartTileContent(tileEl, tileConf, chartResults[tileId]);
+        }
+      } catch(e) {
+        console.error('Error changing chart time range:', e);
+      }
+    }
+
+    function formatChartLabel(timestamp, granularity) {
+      const date = new Date(timestamp);
+      if (granularity === 'hourly') {
+        return date.toLocaleString('en', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: timezone });
+      }
+      const month = date.toLocaleString('en', { month: 'short', timeZone: timezone });
+      const day = date.toLocaleString('en', { day: 'numeric', timeZone: timezone });
+      return `${month} ${day}`;
+    }
+
+    // ===== Helper Functions =====
+    function getAgentStatusClass(status) {
+      if (status === 'Available') return 'status-available';
+      if (status === 'Connected') return 'status-connected';
+      if (status === 'Ringing') return 'status-ringing';
+      if (status === 'Missed') return 'status-missed';
+      return 'status-busy'; // ACW, Break, Custom, etc.
+    }
+
+    function formatDuration(seconds) {
+      if (!seconds || seconds < 0) return '0s';
+      
+      const hours = Math.floor(seconds / 3600);
+      const minutes = Math.floor((seconds % 3600) / 60);
+      const secs = Math.floor(seconds % 60);
+      
+      if (hours > 0) return `${hours}h ${minutes}m`;
+      if (minutes > 0) return `${minutes}m ${secs}s`;
+      return `${secs}s`;
+    }
+
+    function updateLastUpdateTime() {
+      const now = new Date();
+      const timeStr = now.toLocaleTimeString();
+      document.getElementById('lastUpdate').textContent = `Last updated: ${timeStr}`;
+    }
+
+    function showLoading(show) {
+      document.getElementById('loadingState').style.display = show ? 'flex' : 'none';
+      // Only override grid display when showing the spinner — renderDashboard() manages it when hiding
+      if (show) {
+        document.getElementById('dashboardGrid').style.display = 'none';
+      }
+    }
+
+    function showError(message) {
+      document.getElementById('errorMessage').textContent = message;
+      document.getElementById('errorState').style.display = 'flex';
+      document.getElementById('dashboardGrid').style.display = 'none';
+    }
+
+    // ===== Event Handlers =====
+    function handleRegionChange() {
+      currentRegion = document.getElementById('regionSelect').value;
+      localStorage.setItem('dashboard_selected_region', currentRegion);
+      availableQueues = [];
+      
+      // Reset dashboard when region changes (queue IDs are region-specific)
+      const profileSelect = document.getElementById('dashboardProfile');
+      if (isEditor) {
+        profileSelect.value = '';
+      } else {
+        // For non-editors, select first dashboard matching new region
+        const regionDashboard = Object.entries(dashboardProfiles).find(([_, db]) => db.region === currentRegion);
+        profileSelect.value = regionDashboard ? regionDashboard[0] : (profileSelect.options[0]?.value || '');
+      }
+      loadDashboardProfile();
+      
+      fetchQueues();
+    }
+
+    function handleRefreshIntervalChange() {
+      const interval = parseInt(document.getElementById('refreshInterval').value);
+      
+      if (refreshIntervalId) {
+        clearInterval(refreshIntervalId);
+        refreshIntervalId = null;
+      }
+      
+      if (interval > 0) {
+        refreshIntervalId = setInterval(refreshData, interval);
+      }
+    }
+
+    function refreshData() {
+      const icon = document.getElementById('refreshIcon');
+      icon.style.animation = 'spin 0.5s linear';
+      setTimeout(() => icon.style.animation = '', 500);
+      
+      // Skip API calls if no tiles (cost control)
+      if (tiles.length === 0) {
+        renderDashboard();
+        showLoading(false);
+        return;
+      }
+      
+      fetchDashboardData();
+    }
+
+    // ===== Configuration Modal =====
+    function openConfigModal() {
+      document.getElementById('configModal').style.display = 'flex';
+      // Set timezone dropdown to current value
+      document.getElementById('timezoneSelect').value = timezone;
+      populateConfigTileList();
+    }
+
+    function closeConfigModal() {
+      document.getElementById('configModal').style.display = 'none';
+    }
+
+    function updateTimezone() {
+      timezone = document.getElementById('timezoneSelect').value;
+      localStorage.setItem('dashboard_timezone', timezone);
+      refreshData();
+    }
+
+    // ===== Tile Preferences Modal =====
+    function openTileSettings(tileId) {
+      currentTileForSettings = tileId;
+      const tileConf = tiles.find(t => t.id === tileId);
+      if (!tileConf) return;
+      
+      const modal = document.getElementById('tilePreferencesModal');
+      const title = document.getElementById('tilePreferencesTitle');
+      const content = document.getElementById('tilePreferencesContent');
+      
+      const typeNames = {
+        'agents': 'Agent Status',
+        'queueMetrics': 'Queue Metrics',
+        'callStats': 'Call Statistics',
+        'serviceLevel': 'Service Level',
+        'callChart': 'Call Volume Chart',
+        'agentPerformance': 'Agent Performance',
+        'wallboard': 'Wallboard',
+        'queueStat': 'Queue Stat',
+        'queueWallboard': 'Queue Wallboard'
+      };
+      title.textContent = (typeNames[tileConf.type] || 'Tile') + ' Preferences';
+      
+      const selectedQueueIds = tileConf.queues || [];
+      const currentSize = tileConf.size || 6;
+      
+      let html = `
+        <div style="margin-bottom: 20px;">
+          <label style="display: block; font-weight: 600; margin-bottom: 8px;">Tile Name</label>
+          <input type="text" id="tileName" value="${tileConf.name || ''}" placeholder="${typeNames[tileConf.type] || 'Tile'}" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 14px;">
+        </div>
+        ${tileConf.type === 'queueWallboard' ? '' : `
+        <div style="margin-bottom: 20px;">
+          <label style="display: block; font-weight: 600; margin-bottom: 8px;">Queue</label>
+          <p style="color: var(--muted); font-size: 13px; margin-bottom: 12px;">
+            Select queues for this tile
+          </p>
+          <input type="text" id="queueSearchInput" placeholder="Search queues..." 
+                 oninput="filterQueueOptions()" 
+                 style="width: 100%; padding: 8px; margin-bottom: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 14px;">
+          <div id="selectedQueueTags" style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;"></div>
+          <select id="tileQueueSelector" multiple size="8" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 14px;" onchange="updateSelectedQueueTags()">
+            ${[...availableQueues].sort((a, b) => {
+              const aSelected = selectedQueueIds.includes(a.id);
+              const bSelected = selectedQueueIds.includes(b.id);
+              if (aSelected && !bSelected) return -1;
+              if (!aSelected && bSelected) return 1;
+              return a.name.localeCompare(b.name);
+            }).map(q => `
+              <option value="${q.id}" data-name="${q.name.toLowerCase()}" ${selectedQueueIds.includes(q.id) ? 'selected' : ''}>
+                ${selectedQueueIds.includes(q.id) ? '✓ ' : ''}${q.name}
+              </option>
+            `).join('')}
+          </select>
+        </div>
+        `}
+      `;
+      
+      // Queue Metrics specific: warning thresholds
+      if (tileConf.type === 'queueMetrics') {
+        html += `
+          <div style="margin-bottom: 20px;">
+            <label style="display: block; font-weight: 600; margin-bottom: 8px;">⚠️ Queue Metric Thresholds</label>
+            <p style="color: var(--muted); font-size: 13px; margin-bottom: 12px;">Leave blank to disable. Values that breach warning turn orange, critical turn red.</p>
+            
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px;">
+              <div>
+                <label style="display: block; font-size: 13px; color: var(--text-secondary); margin-bottom: 4px;">Available Agents — Warning (at or below)</label>
+                <input type="number" id="qmAvailableWarn" value="${tileConf.availableWarn != null ? tileConf.availableWarn : ''}" min="0" placeholder="e.g. 3" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 14px;">
+              </div>
+              <div>
+                <label style="display: block; font-size: 13px; color: var(--text-secondary); margin-bottom: 4px;">Available Agents — Critical (at or below)</label>
+                <input type="number" id="qmAvailableCrit" value="${tileConf.availableCrit != null ? tileConf.availableCrit : ''}" min="0" placeholder="e.g. 1" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 14px;">
+              </div>
+            </div>
+            
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px;">
+              <div>
+                <label style="display: block; font-size: 13px; color: var(--text-secondary); margin-bottom: 4px;">In Queue — Warning (at or above)</label>
+                <input type="number" id="qmInQueueWarn" value="${tileConf.inQueueWarn != null ? tileConf.inQueueWarn : ''}" min="0" placeholder="e.g. 3" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 14px;">
+              </div>
+              <div>
+                <label style="display: block; font-size: 13px; color: var(--text-secondary); margin-bottom: 4px;">In Queue — Critical (at or above)</label>
+                <input type="number" id="qmInQueueCrit" value="${tileConf.inQueueCrit != null ? tileConf.inQueueCrit : ''}" min="0" placeholder="e.g. 5" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 14px;">
+              </div>
+            </div>
+            
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+              <div>
+                <label style="display: block; font-size: 13px; color: var(--text-secondary); margin-bottom: 4px;">Longest Wait — Warning (seconds, at or above)</label>
+                <input type="number" id="qmWaitWarn" value="${tileConf.waitWarn != null ? tileConf.waitWarn : ''}" min="0" placeholder="e.g. 30" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 14px;">
+              </div>
+              <div>
+                <label style="display: block; font-size: 13px; color: var(--text-secondary); margin-bottom: 4px;">Longest Wait — Critical (seconds, at or above)</label>
+                <input type="number" id="qmWaitCrit" value="${tileConf.waitCrit != null ? tileConf.waitCrit : ''}" min="0" placeholder="e.g. 60" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 14px;">
+              </div>
+            </div>
+          </div>
+        `;
+      }
+      
+      // Wallboard specific: metric toggles and thresholds
+      if (tileConf.type === 'wallboard') {
+        const activeMetrics = tileConf.wallboardMetrics || ['available', 'inQueue', 'oldestWait', 'abandoned'];
+        html += `
+          <div style="margin-bottom: 20px;">
+            <label style="display: block; font-weight: 600; margin-bottom: 8px;">📺 Wallboard Metrics</label>
+            <p style="color: var(--muted); font-size: 13px; margin-bottom: 12px;">Select which metrics to display on the wallboard</p>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+              ${WALLBOARD_METRICS_DEF.map(m => `
+                <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 14px;">
+                  <input type="checkbox" class="wb-metric-check" value="${m.key}" ${activeMetrics.includes(m.key) ? 'checked' : ''}>
+                  ${m.label}
+                </label>
+              `).join('')}
+            </div>
+          </div>
+          <div style="margin-bottom: 20px;">
+            <label style="display: block; font-weight: 600; margin-bottom: 8px;">⚠️ Wallboard Thresholds</label>
+            <p style="color: var(--muted); font-size: 13px; margin-bottom: 12px;">Color-code cells: green (OK), amber (warning), red (critical). Leave blank for neutral.</p>
+            <h4 style="font-size: 13px; margin: 12px 0 6px; color: var(--text-secondary);">Agents Online — at or below</h4>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+              <div><label style="font-size: 12px; color: var(--text-secondary);">Warning</label><input type="number" id="wbOnlineWarn" value="${tileConf.wb_online_warn != null ? tileConf.wb_online_warn : ''}" min="0" placeholder="e.g. 5" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;background:var(--panel);color:var(--text);font-size:14px;"></div>
+              <div><label style="font-size: 12px; color: var(--text-secondary);">Critical</label><input type="number" id="wbOnlineCrit" value="${tileConf.wb_online_crit != null ? tileConf.wb_online_crit : ''}" min="0" placeholder="e.g. 2" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;background:var(--panel);color:var(--text);font-size:14px;"></div>
+            </div>
+            <h4 style="font-size: 13px; margin: 12px 0 6px; color: var(--text-secondary);">Agents Available — at or below</h4>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+              <div><label style="font-size: 12px; color: var(--text-secondary);">Warning</label><input type="number" id="wbAvailableWarn" value="${tileConf.wb_available_warn != null ? tileConf.wb_available_warn : ''}" min="0" placeholder="e.g. 3" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;background:var(--panel);color:var(--text);font-size:14px;"></div>
+              <div><label style="font-size: 12px; color: var(--text-secondary);">Critical</label><input type="number" id="wbAvailableCrit" value="${tileConf.wb_available_crit != null ? tileConf.wb_available_crit : ''}" min="0" placeholder="e.g. 1" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;background:var(--panel);color:var(--text);font-size:14px;"></div>
+            </div>
+            <h4 style="font-size: 13px; margin: 12px 0 6px; color: var(--text-secondary);">In Queue — at or above</h4>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+              <div><label style="font-size: 12px; color: var(--text-secondary);">Warning</label><input type="number" id="wbInQueueWarn" value="${tileConf.wb_inQueue_warn != null ? tileConf.wb_inQueue_warn : ''}" min="0" placeholder="e.g. 3" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;background:var(--panel);color:var(--text);font-size:14px;"></div>
+              <div><label style="font-size: 12px; color: var(--text-secondary);">Critical</label><input type="number" id="wbInQueueCrit" value="${tileConf.wb_inQueue_crit != null ? tileConf.wb_inQueue_crit : ''}" min="0" placeholder="e.g. 5" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;background:var(--panel);color:var(--text);font-size:14px;"></div>
+            </div>
+            <h4 style="font-size: 13px; margin: 12px 0 6px; color: var(--text-secondary);">Oldest Wait (seconds) — at or above</h4>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+              <div><label style="font-size: 12px; color: var(--text-secondary);">Warning</label><input type="number" id="wbOldestWaitWarn" value="${tileConf.wb_oldestWait_warn != null ? tileConf.wb_oldestWait_warn : ''}" min="0" placeholder="e.g. 30" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;background:var(--panel);color:var(--text);font-size:14px;"></div>
+              <div><label style="font-size: 12px; color: var(--text-secondary);">Critical</label><input type="number" id="wbOldestWaitCrit" value="${tileConf.wb_oldestWait_crit != null ? tileConf.wb_oldestWait_crit : ''}" min="0" placeholder="e.g. 60" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;background:var(--panel);color:var(--text);font-size:14px;"></div>
+            </div>
+            <h4 style="font-size: 13px; margin: 12px 0 6px; color: var(--text-secondary);">Abandon Rate (%) — at or above</h4>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+              <div><label style="font-size: 12px; color: var(--text-secondary);">Warning</label><input type="number" id="wbAbandonRateWarn" value="${tileConf.wb_abandonRate_warn != null ? tileConf.wb_abandonRate_warn : ''}" min="0" placeholder="e.g. 5" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;background:var(--panel);color:var(--text);font-size:14px;"></div>
+              <div><label style="font-size: 12px; color: var(--text-secondary);">Critical</label><input type="number" id="wbAbandonRateCrit" value="${tileConf.wb_abandonRate_crit != null ? tileConf.wb_abandonRate_crit : ''}" min="0" placeholder="e.g. 10" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;background:var(--panel);color:var(--text);font-size:14px;"></div>
+            </div>
+          </div>
+        `;
+      }
+
+      // Queue Wallboard specific: cells (each with its own queues), cells per row, thresholds
+      if (tileConf.type === 'queueWallboard') {
+        qwEditCells = (tileConf.qwCells || []).map(c => ({ name: c.name || '', queues: [...(c.queues || [])] }));
+        if (qwEditCells.length === 0) qwEditCells.push({ name: '', queues: [] });
+        html += `
+          <div style="margin-bottom: 20px;">
+            <label style="display: block; font-weight: 600; margin-bottom: 8px;">Cells</label>
+            <p style="color: var(--muted); font-size: 13px; margin-bottom: 12px;">Each cell shows the contacts in queue for the queues selected in it (counts are added together; Ctrl/Shift-click to select several). Cells with no queues are ignored.</p>
+            <div id="qwCellsEditor"></div>
+            <button type="button" class="btn secondary" onclick="addQwCell()">+ Add Cell</button>
+          </div>
+          <div style="margin-bottom: 20px;">
+            <label style="display: block; font-weight: 600; margin-bottom: 8px;">Cells Per Row</label>
+            <input type="number" id="qwPerRow" value="${tileConf.qwPerRow || 7}" min="1" max="12" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 14px;">
+          </div>
+          <div style="margin-bottom: 20px;">
+            <label style="display: block; font-weight: 600; margin-bottom: 8px;">⚠️ Contacts In Queue Thresholds</label>
+            <p style="color: var(--muted); font-size: 13px; margin-bottom: 12px;">Cells turn green, amber (warning) or red (critical) when contacts in queue is at or above the value. Leave blank for neutral cells.</p>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+              <div>
+                <label style="display: block; font-size: 13px; color: var(--text-secondary); margin-bottom: 4px;">Warning</label>
+                <input type="number" id="qwWarn" value="${tileConf.qw_warn != null ? tileConf.qw_warn : ''}" min="0" placeholder="e.g. 3" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 14px;">
+              </div>
+              <div>
+                <label style="display: block; font-size: 13px; color: var(--text-secondary); margin-bottom: 4px;">Critical</label>
+                <input type="number" id="qwCrit" value="${tileConf.qw_crit != null ? tileConf.qw_crit : ''}" min="0" placeholder="e.g. 5" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 14px;">
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      // Queue Stat specific: metric selector + thresholds
+      if (tileConf.type === 'queueStat') {
+        const currentMetric = tileConf.qsMetric || 'inQueue';
+        html += `
+          <div style="margin-bottom: 20px;">
+            <label style="display: block; font-weight: 600; margin-bottom: 8px;">Metric to Display</label>
+            <select id="qsMetric" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 14px;">
+              <option value="inQueue" ${currentMetric === 'inQueue' ? 'selected' : ''}>Contacts In Queue</option>
+              <option value="available" ${currentMetric === 'available' ? 'selected' : ''}>Agents Available</option>
+              <option value="onCall" ${currentMetric === 'onCall' ? 'selected' : ''}>Agents On Call</option>
+              <option value="longestWait" ${currentMetric === 'longestWait' ? 'selected' : ''}>Longest Wait</option>
+              <option value="aht" ${currentMetric === 'aht' ? 'selected' : ''}>Avg Handle Time</option>
+              <option value="abandoned" ${currentMetric === 'abandoned' ? 'selected' : ''}>Abandon Rate</option>
+            </select>
+          </div>
+          <div style="margin-bottom: 20px;">
+            <label style="display: block; font-weight: 600; margin-bottom: 8px;">⚠️ Color Thresholds</label>
+            <p style="color: var(--muted); font-size: 13px; margin-bottom: 12px;">Turns amber at Warning, red at Critical. For <em>In Queue / Longest Wait / Avg Handle Time / Abandon Rate</em>: at or above = bad. For <em>Available</em>: at or below = bad. Leave blank for always green. Avg Handle Time threshold is in seconds; Abandon Rate threshold is the abandoned call count.</p>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+              <div>
+                <label style="display: block; font-size: 13px; color: var(--text-secondary); margin-bottom: 4px;">Warning</label>
+                <input type="number" id="qsWarn" value="${tileConf.qs_warn != null ? tileConf.qs_warn : ''}" min="0" placeholder="e.g. 3" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 14px;">
+              </div>
+              <div>
+                <label style="display: block; font-size: 13px; color: var(--text-secondary); margin-bottom: 4px;">Critical</label>
+                <input type="number" id="qsCrit" value="${tileConf.qs_crit != null ? tileConf.qs_crit : ''}" min="0" placeholder="e.g. 5" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 14px;">
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      // Service Level specific: threshold and target
+      if (tileConf.type === 'serviceLevel') {
+        html += `
+          <div style="margin-bottom: 20px;">
+            <label style="display: block; font-weight: 600; margin-bottom: 8px;">Service Level Threshold (seconds)</label>
+            <p style="color: var(--muted); font-size: 13px; margin-bottom: 8px;">Calls answered within this many seconds count toward the service level percentage</p>
+            <input type="number" id="slThreshold" value="${tileConf.threshold || 30}" min="1" max="600" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 14px;">
+          </div>
+          <div style="margin-bottom: 20px;">
+            <label style="display: block; font-weight: 600; margin-bottom: 8px;">Service Level Target (%)</label>
+            <p style="color: var(--muted); font-size: 13px; margin-bottom: 8px;">Target percentage for the gauge display (affects color: green = met, yellow = close, red = below)</p>
+            <input type="number" id="slTarget" value="${tileConf.target || 80}" min="1" max="100" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 14px;">
+          </div>
+        `;
+      }
+      
+      html += `
+        <div style="margin-bottom: 20px;">
+          <label style="display: block; font-weight: 600; margin-bottom: 8px;">Tile Width</label>
+          <select id="tileSizeSelector" style="width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 14px;">
+            <option value="3" ${currentSize == 3 ? 'selected' : ''}>Small (1/4 width)</option>
+            <option value="4" ${currentSize == 4 ? 'selected' : ''}>Medium (1/3 width)</option>
+            <option value="6" ${currentSize == 6 ? 'selected' : ''}>Half (1/2 width)</option>
+            <option value="8" ${currentSize == 8 ? 'selected' : ''}>Wide (2/3 width)</option>
+            <option value="9" ${currentSize == 9 ? 'selected' : ''}>Extra Wide (3/4 width)</option>
+            <option value="12" ${currentSize == 12 ? 'selected' : ''}>Full Width</option>
+          </select>
+        </div>
+      `;
+      
+      content.innerHTML = html;
+      updateSelectedQueueTags();
+      if (tileConf.type === 'queueWallboard') renderQwCellEditor();
+      modal.style.display = 'flex';
+    }
+
+    // Working copy of the Queue Wallboard cells while the settings modal is open
+    let qwEditCells = [];
+
+    function renderQwCellEditor() {
+      const container = document.getElementById('qwCellsEditor');
+      if (!container) return;
+      const inputStyle = 'width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 14px;';
+      container.innerHTML = qwEditCells.map((cell, i) => `
+        <div class="qw-cell" style="border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-bottom: 10px; background: var(--panel);">
+          <div style="display: flex; gap: 8px; margin-bottom: 8px;">
+            <input type="text" class="qw-cell-name" value="${cell.name.replace(/"/g, '&quot;')}" placeholder="Cell name (optional)" style="flex: 1; ${inputStyle}">
+            <button type="button" onclick="removeQwCell(${i})" title="Remove cell" style="padding: 4px 10px; color: var(--danger); font-size: 16px; background: none; border: none; cursor: pointer;">✕</button>
+          </div>
+          <input type="text" class="qw-cell-search" placeholder="Search queues..." oninput="filterQwCellQueues(this)" style="margin-bottom: 8px; ${inputStyle}">
+          <div class="qw-cell-tags" style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;"></div>
+          <select class="qw-cell-queues" multiple size="8" onchange="updateQwCellTags(this)" style="${inputStyle}">
+            ${[...availableQueues].sort((a, b) => {
+              const aSelected = cell.queues.includes(a.id);
+              const bSelected = cell.queues.includes(b.id);
+              if (aSelected && !bSelected) return -1;
+              if (!aSelected && bSelected) return 1;
+              return a.name.localeCompare(b.name);
+            }).map(q => `
+              <option value="${q.id}" data-name="${q.name.toLowerCase()}" ${cell.queues.includes(q.id) ? 'selected' : ''}>
+                ${cell.queues.includes(q.id) ? '✓ ' : ''}${q.name}
+              </option>
+            `).join('')}
+          </select>
+        </div>
+      `).join('');
+      container.querySelectorAll('.qw-cell-queues').forEach(updateQwCellTags);
+    }
+
+    function filterQwCellQueues(searchInput) {
+      const term = searchInput.value.toLowerCase();
+      const select = searchInput.closest('.qw-cell').querySelector('.qw-cell-queues');
+      Array.from(select.options).forEach(option => {
+        option.style.display = (option.getAttribute('data-name') || '').includes(term) ? '' : 'none';
+      });
+    }
+
+    function updateQwCellTags(select) {
+      const tags = select.closest('.qw-cell').querySelector('.qw-cell-tags');
+      const selected = Array.from(select.selectedOptions);
+      if (selected.length === 0) {
+        tags.innerHTML = '<span style="font-size:13px;color:var(--muted);font-style:italic;">No queues selected</span>';
+        return;
+      }
+      tags.innerHTML = selected.map(opt => {
+        const name = opt.textContent.trim().replace(/^✓\s*/, '');
+        return `<span data-queue-id="${opt.value}" style="display:inline-flex;align-items:center;gap:4px;padding:3px 10px;background:var(--accent);color:#fff;border-radius:12px;font-size:12px;font-weight:600;cursor:pointer;" onclick="deselectQwQueue(this)" title="Click to remove">${name} ✕</span>`;
+      }).join('');
+    }
+
+    function deselectQwQueue(tagEl) {
+      const select = tagEl.closest('.qw-cell').querySelector('.qw-cell-queues');
+      const opt = select.querySelector(`option[value="${tagEl.getAttribute('data-queue-id')}"]`);
+      if (opt) opt.selected = false;
+      updateQwCellTags(select);
+    }
+
+    function syncQwEditCells() {
+      const cards = document.querySelectorAll('#qwCellsEditor > .qw-cell');
+      qwEditCells = Array.from(cards).map(card => ({
+        name: card.querySelector('.qw-cell-name').value.trim(),
+        queues: Array.from(card.querySelector('.qw-cell-queues').selectedOptions).map(opt => opt.value)
+      }));
+    }
+
+    function addQwCell() {
+      syncQwEditCells();
+      qwEditCells.push({ name: '', queues: [] });
+      renderQwCellEditor();
+    }
+
+    function removeQwCell(index) {
+      syncQwEditCells();
+      qwEditCells.splice(index, 1);
+      renderQwCellEditor();
+    }
+
+    function closeTilePreferences() {
+      document.getElementById('tilePreferencesModal').style.display = 'none';
+      currentTileForSettings = null;
+    }
+
+    function saveTilePreferences() {
+      if (!currentTileForSettings) return;
+      
+      const tileConf = tiles.find(t => t.id === currentTileForSettings);
+      if (!tileConf) return;
+      
+      // Save name
+      const nameInput = document.getElementById('tileName');
+      if (nameInput) tileConf.name = nameInput.value.trim();
+      
+      // Save queues
+      const selector = document.getElementById('tileQueueSelector');
+      if (selector) tileConf.queues = Array.from(selector.selectedOptions).map(opt => opt.value);
+      
+      // Save size
+      const sizeSelector = document.getElementById('tileSizeSelector');
+      if (sizeSelector) tileConf.size = parseInt(sizeSelector.value) || 6;
+      
+      // Save QM-specific threshold settings
+      if (tileConf.type === 'queueMetrics') {
+        const parseOpt = (id) => { const el = document.getElementById(id); const v = el ? el.value.trim() : ''; return v === '' ? undefined : parseInt(v); };
+        tileConf.availableWarn = parseOpt('qmAvailableWarn');
+        tileConf.availableCrit = parseOpt('qmAvailableCrit');
+        tileConf.inQueueWarn = parseOpt('qmInQueueWarn');
+        tileConf.inQueueCrit = parseOpt('qmInQueueCrit');
+        tileConf.waitWarn = parseOpt('qmWaitWarn');
+        tileConf.waitCrit = parseOpt('qmWaitCrit');
+      }
+      
+      // Save Wallboard settings
+      if (tileConf.type === 'wallboard') {
+        const checks = document.querySelectorAll('.wb-metric-check');
+        tileConf.wallboardMetrics = Array.from(checks).filter(c => c.checked).map(c => c.value);
+        const parseOpt = (id) => { const el = document.getElementById(id); const v = el ? el.value.trim() : ''; return v === '' ? undefined : parseInt(v); };
+        tileConf.wb_online_warn = parseOpt('wbOnlineWarn');
+        tileConf.wb_online_crit = parseOpt('wbOnlineCrit');
+        tileConf.wb_available_warn = parseOpt('wbAvailableWarn');
+        tileConf.wb_available_crit = parseOpt('wbAvailableCrit');
+        tileConf.wb_inQueue_warn = parseOpt('wbInQueueWarn');
+        tileConf.wb_inQueue_crit = parseOpt('wbInQueueCrit');
+        tileConf.wb_oldestWait_warn = parseOpt('wbOldestWaitWarn');
+        tileConf.wb_oldestWait_crit = parseOpt('wbOldestWaitCrit');
+        tileConf.wb_abandonRate_warn = parseOpt('wbAbandonRateWarn');
+        tileConf.wb_abandonRate_crit = parseOpt('wbAbandonRateCrit');
+      }
+
+      // Save Queue Wallboard settings
+      if (tileConf.type === 'queueWallboard') {
+        syncQwEditCells();
+        tileConf.qwCells = qwEditCells.filter(c => c.queues.length > 0);
+        // Tile-level queues drive which queues the dashboard fetches metrics for
+        tileConf.queues = [...new Set(tileConf.qwCells.flatMap(c => c.queues))];
+        const perRowInput = document.getElementById('qwPerRow');
+        if (perRowInput) tileConf.qwPerRow = Math.max(1, Math.min(12, parseInt(perRowInput.value) || 7));
+        const parseOpt = (id) => { const el = document.getElementById(id); const v = el ? el.value.trim() : ''; return v === '' ? undefined : parseInt(v); };
+        tileConf.qw_warn = parseOpt('qwWarn');
+        tileConf.qw_crit = parseOpt('qwCrit');
+      }
+
+      // Save QueueStat settings
+      if (tileConf.type === 'queueStat') {
+        const metricSel = document.getElementById('qsMetric');
+        if (metricSel) tileConf.qsMetric = metricSel.value;
+        const parseOpt = (id) => { const el = document.getElementById(id); const v = el ? el.value.trim() : ''; return v === '' ? undefined : parseInt(v); };
+        tileConf.qs_warn = parseOpt('qsWarn');
+        tileConf.qs_crit = parseOpt('qsCrit');
+      }
+
+      // Save SL-specific settings
+      if (tileConf.type === 'serviceLevel') {
+        const thresholdInput = document.getElementById('slThreshold');
+        if (thresholdInput) tileConf.threshold = parseInt(thresholdInput.value) || 30;
+        const targetInput = document.getElementById('slTarget');
+        if (targetInput) tileConf.target = parseInt(targetInput.value) || 80;
+      }
+      
+      closeTilePreferences();
+      refreshData();
+    }
+
+    function filterQueueOptions() {
+      const searchInput = document.getElementById('queueSearchInput');
+      const selector = document.getElementById('tileQueueSelector');
+      const searchTerm = searchInput.value.toLowerCase();
+      
+      Array.from(selector.options).forEach(option => {
+        const queueName = option.getAttribute('data-name') || '';
+        if (queueName.includes(searchTerm)) {
+          option.style.display = '';
+        } else {
+          option.style.display = 'none';
+        }
+      });
+    }
+
+    function updateSelectedQueueTags() {
+      const container = document.getElementById('selectedQueueTags');
+      const selector = document.getElementById('tileQueueSelector');
+      if (!container || !selector) return;
+      const selected = Array.from(selector.selectedOptions);
+      if (selected.length === 0) {
+        container.innerHTML = '<span style="font-size:13px;color:var(--muted);font-style:italic;">All queues (none selected)</span>';
+        return;
+      }
+      container.innerHTML = selected.map(opt => {
+        const name = opt.textContent.trim().replace(/^✓\s*/, '');
+        return `<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 10px;background:var(--accent);color:#fff;border-radius:12px;font-size:12px;font-weight:600;cursor:pointer;" onclick="deselectQueue('${opt.value}')" title="Click to remove">${name} ✕</span>`;
+      }).join('');
+    }
+
+    function deselectQueue(queueId) {
+      const selector = document.getElementById('tileQueueSelector');
+      if (!selector) return;
+      const opt = selector.querySelector(`option[value="${queueId}"]`);
+      if (opt) opt.selected = false;
+      updateSelectedQueueTags();
+    }
+
+    // ===== Dashboard Profiles (stored in this browser's localStorage) =====
+    
+    const PROFILES_STORAGE_KEY = 'dashboard_profiles';
+
+    function loadDashboardDefinitions() {
+      try {
+        dashboardProfiles = JSON.parse(localStorage.getItem(PROFILES_STORAGE_KEY)) || {};
+      } catch (e) {
+        dashboardProfiles = {};
+      }
+      dashboardProfilesById = {};
+      Object.values(dashboardProfiles).forEach(db => {
+        dashboardProfilesById[db.dashboardId] = db;
+      });
+    }
+
+    function storeDashboard(name, description, existingId) {
+      const dashboard = {
+        dashboardId: existingId || 'dash_' + Date.now().toString(36),
+        name: name,
+        description: description,
+        region: currentRegion,
+        tiles: JSON.parse(JSON.stringify(tiles))
+      };
+      dashboardProfiles[name] = dashboard;
+      dashboardProfilesById[dashboard.dashboardId] = dashboard;
+      localStorage.setItem(PROFILES_STORAGE_KEY, JSON.stringify(dashboardProfiles));
+    }
+
+    function showSaveStatus(message, isError) {
+      const lastUpdate = document.getElementById('lastUpdate');
+      const originalText = lastUpdate.textContent;
+      lastUpdate.textContent = message;
+      lastUpdate.style.color = isError ? 'var(--danger)' : 'var(--success)';
+      setTimeout(() => { lastUpdate.textContent = originalText; lastUpdate.style.color = ''; }, isError ? 5000 : 3000);
+    }
+
+    function populateProfileDropdown() {
+      const select = document.getElementById('dashboardProfile');
+      const profileNames = Object.keys(dashboardProfiles);
+      
+      // Editors get the "Default" (blank) option; regular users don't
+      if (isEditor) {
+        select.innerHTML = '<option value="">Default</option>';
+      } else {
+        select.innerHTML = '';
+      }
+      
+      // Get last selected profile from localStorage
+      const lastProfile = localStorage.getItem('dashboard_selected_profile') || '';
+      
+      profileNames.forEach(profileName => {
+        const option = document.createElement('option');
+        option.value = profileName;
+        option.textContent = profileName;
+        if (profileName === (currentProfileName || lastProfile)) {
+          option.selected = true;
+        }
+        select.appendChild(option);
+      });
+      
+      // Filter region dropdown to only show regions with accessible dashboards
+      filterRegionsByDashboards();
+      
+      // Auto-select: prefer last used profile, otherwise first available
+      if (lastProfile && dashboardProfiles[lastProfile] && !currentProfileName) {
+        select.value = lastProfile;
+      } else if (!currentProfileName && profileNames.length > 0 && !isEditor) {
+        // Non-editors: auto-select first available dashboard
+        select.value = profileNames[0];
+      }
+      
+      loadDashboardProfile();
+    }
+
+    function filterRegionsByDashboards() {
+      const regionSelect = document.getElementById('regionSelect');
+      if (isAdmin) return; // Admins see all regions
+      
+      // Collect regions from accessible dashboards
+      const accessibleRegions = new Set();
+      Object.values(dashboardProfiles).forEach(db => {
+        if (db.region) accessibleRegions.add(db.region);
+      });
+      
+      // If no dashboards have regions, show all
+      if (accessibleRegions.size === 0) return;
+      
+      // Hide region options the user has no dashboards for
+      Array.from(regionSelect.options).forEach(opt => {
+        opt.style.display = accessibleRegions.has(opt.value) ? '' : 'none';
+        opt.disabled = !accessibleRegions.has(opt.value);
+      });
+      
+      // If current region isn't accessible, switch to first accessible
+      if (!accessibleRegions.has(currentRegion)) {
+        const firstRegion = Array.from(accessibleRegions)[0];
+        currentRegion = firstRegion;
+        regionSelect.value = firstRegion;
+        localStorage.setItem('dashboard_selected_region', firstRegion);
+      }
+    }
+
+    function loadDashboardProfile() {
+      const select = document.getElementById('dashboardProfile');
+      const profileName = select.value;
+      
+      // Save selection to localStorage
+      localStorage.setItem('dashboard_selected_profile', profileName);
+      
+      if (!profileName) {
+        // Default profile - show blank dashboard
+        currentProfileName = '';
+        tiles = [];
+        nextTileId = 1;
+      } else if (dashboardProfiles[profileName]) {
+        currentProfileName = profileName;
+        const profile = dashboardProfiles[profileName];
+        
+        // Auto-switch region if the profile has a specific region
+        if (profile.region && profile.region !== currentRegion) {
+          currentRegion = profile.region;
+          const regionSelect = document.getElementById('regionSelect');
+          regionSelect.value = currentRegion;
+          localStorage.setItem('dashboard_selected_region', currentRegion);
+          // Fetch queues for the new region
+          fetchQueues();
+        }
+        
+        if (profile.tiles) {
+          // Load tiles from the saved definition
+          tiles = JSON.parse(JSON.stringify(profile.tiles));
+          nextTileId = tiles.reduce((max, t) => {
+            const num = parseInt(t.id.replace('tile_', ''));
+            return num >= max ? num + 1 : max;
+          }, 1);
+
+          // Apply local customizations (tile positions, sizes) from localStorage
+          const localCustomizations = getLocalCustomizations(profileName);
+          if (localCustomizations) {
+            tiles.forEach(tile => {
+              const custom = localCustomizations[tile.id];
+              if (custom) {
+                if (custom.size !== undefined) tile.size = custom.size;
+                if (custom.rowSpan !== undefined) tile.rowSpan = custom.rowSpan;
+                // Position is handled by drag-and-drop; tile order stored separately
+              }
+            });
+
+            // Apply saved tile order if available
+            if (localCustomizations._tileOrder) {
+              const orderedTiles = [];
+              localCustomizations._tileOrder.forEach(tileId => {
+                const tile = tiles.find(t => t.id === tileId);
+                if (tile) orderedTiles.push(tile);
+              });
+              // Add any tiles not in the saved order
+              tiles.forEach(tile => {
+                if (!orderedTiles.includes(tile)) orderedTiles.push(tile);
+              });
+              tiles = orderedTiles;
+            }
+          }
+        } else if (profile.tileConfig) {
+          // Old format: migrate tileConfig + tilePreferences + tileOrder to tiles array
+          tiles = [];
+          nextTileId = 1;
+          const order = profile.tileOrder || ['agents', 'queueMetrics', 'callStats', 'serviceLevel'];
+          const prefs = profile.tilePreferences || {};
+          order.forEach(tileType => {
+            if (profile.tileConfig[tileType]) {
+              const p = prefs[tileType] || {};
+              tiles.push({
+                id: 'tile_' + nextTileId++,
+                type: tileType,
+                name: p.name || '',
+                size: p.size || 6,
+                queues: p.queues || [],
+                threshold: p.threshold || 30,
+                target: p.target || 80
+              });
+            }
+          });
+        }
+      }
+      
+      // Show/hide save/save-as/delete buttons based on role and whether a dashboard is loaded
+      updateDashboardActionButtons();
+      
+      refreshData();
+    }
+
+    // Save updates the loaded dashboard; Save As creates a new one
+    function updateDashboardActionButtons() {
+      const saveBtn = document.getElementById('saveBtn');
+      const saveAsBtn = document.getElementById('saveAsBtn');
+      const deleteBtn = document.getElementById('deleteProfileBtn');
+      const hasExistingDashboard = !!(currentProfileName && dashboardProfiles[currentProfileName] && dashboardProfiles[currentProfileName].dashboardId);
+      if (saveBtn) saveBtn.style.display = (isEditor && hasExistingDashboard) ? 'inline-block' : 'none';
+      if (saveAsBtn) saveAsBtn.style.display = isAdmin ? 'inline-block' : 'none';
+      if (deleteBtn) deleteBtn.style.display = (isEditor && hasExistingDashboard) ? 'inline-block' : 'none';
+    }
+
+    // Save changes to the currently loaded dashboard under its existing name/id (no prompt)
+    function saveCurrentDashboard() {
+      const existingProfile = dashboardProfiles[currentProfileName];
+      if (!existingProfile || !existingProfile.dashboardId) return;
+
+      try {
+        storeDashboard(currentProfileName, existingProfile.description || '', existingProfile.dashboardId);
+        showSaveStatus('✓ Dashboard saved: ' + currentProfileName, false);
+      } catch (error) {
+        console.error('Error saving dashboard:', error);
+        showSaveStatus('✗ Save failed: ' + error.message, true);
+      }
+    }
+    // Discard locally saved tile positions/sizes for the current profile and reload its original layout
+    function reloadDashboardLayout() {
+      if (!confirm('Reload this dashboard\'s original saved layout? Any tiles you moved or resized locally will be discarded.')) return;
+      if (currentProfileName) {
+        localStorage.removeItem(`dashboard_custom_${currentProfileName}`);
+      }
+      loadDashboardProfile();
+    }
+
+    // Get local customizations (tile sizes, positions) for a profile
+    function getLocalCustomizations(profileName) {
+      try {
+        const stored = localStorage.getItem(`dashboard_custom_${profileName}`);
+        return stored ? JSON.parse(stored) : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    // Save local customizations (tile sizes, positions) for a profile
+    function saveLocalCustomizations(profileName) {
+      if (!profileName) return;
+      const customizations = {};
+      tiles.forEach(tile => {
+        const entry = { size: tile.size };
+        if (tile.rowSpan) entry.rowSpan = tile.rowSpan;
+        customizations[tile.id] = entry;
+      });
+      customizations._tileOrder = tiles.map(t => t.id);
+      localStorage.setItem(`dashboard_custom_${profileName}`, JSON.stringify(customizations));
+    }
+
+    function openSaveProfileModal() {
+      document.getElementById('saveProfileModal').style.display = 'flex';
+      document.getElementById('profileName').value = currentProfileName;
+      document.getElementById('profileDescription').value = currentProfileName && dashboardProfiles[currentProfileName] 
+        ? dashboardProfiles[currentProfileName].description || '' 
+        : '';
+      document.getElementById('profileExists').style.display = 'none';
+      
+      // Check if name exists on input
+      document.getElementById('profileName').oninput = function() {
+        const name = this.value.trim();
+        const existsDiv = document.getElementById('profileExists');
+        if (name && dashboardProfiles[name]) {
+          existsDiv.style.display = 'block';
+        } else {
+          existsDiv.style.display = 'none';
+        }
+      };
+    }
+
+    function closeSaveProfileModal() {
+      document.getElementById('saveProfileModal').style.display = 'none';
+    }
+
+    function saveDashboardProfile() {
+      const name = document.getElementById('profileName').value.trim();
+      const description = document.getElementById('profileDescription').value.trim();
+
+      if (!name) {
+        alert('Please enter a profile name');
+        return;
+      }
+
+      try {
+        const existingProfile = dashboardProfiles[name];
+        storeDashboard(name, description, existingProfile && existingProfile.dashboardId);
+        currentProfileName = name;
+
+        populateProfileDropdown();
+        closeSaveProfileModal();
+        showSaveStatus('✓ Dashboard saved: ' + name, false);
+      } catch (error) {
+        console.error('Error saving dashboard profile:', error);
+        showSaveStatus('✗ Save failed: ' + error.message, true);
+      }
+    }
+    function deleteCurrentProfile() {
+      if (!currentProfileName) return;
+      if (!confirm('Delete dashboard "' + currentProfileName + '" from this browser?')) return;
+
+      const profile = dashboardProfiles[currentProfileName];
+      if (profile) delete dashboardProfilesById[profile.dashboardId];
+      delete dashboardProfiles[currentProfileName];
+      localStorage.setItem(PROFILES_STORAGE_KEY, JSON.stringify(dashboardProfiles));
+      localStorage.removeItem('dashboard_custom_' + currentProfileName);
+
+      currentProfileName = '';
+      document.getElementById('dashboardProfile').value = '';
+      loadDashboardProfile();
+      populateProfileDropdown();
+    }
+    function addTile() {
+      const typeSelect = document.getElementById('addTileType');
+      const type = typeSelect.value;
+      
+      const tile = {
+        id: 'tile_' + nextTileId++,
+        type: type,
+        name: '',
+        size: 6,
+        queues: []
+      };
+      
+      // Add SL-specific defaults
+      if (type === 'serviceLevel') {
+        tile.threshold = 30;
+        tile.target = 80;
+      }
+      if (type === 'wallboard') {
+        tile.size = 12;
+        tile.wallboardMetrics = ['available', 'inQueue', 'oldestWait', 'aht', 'asa', 'abandoned', 'abandonRate'];
+        tile.wb_available_warn = 3;
+        tile.wb_available_crit = 1;
+      }
+      if (type === 'queueStat') {
+        tile.size = 3;
+        tile.qsMetric = 'inQueue';
+      }
+      if (type === 'queueWallboard') {
+        tile.size = 12;
+        tile.qwPerRow = 7;
+        tile.qwCells = [];
+      }
+      
+      tiles.push(tile);
+      populateConfigTileList();
+      refreshData();
+    }
+
+    function removeTile(tileId) {
+      tiles = tiles.filter(t => t.id !== tileId);
+      populateConfigTileList();
+      refreshData();
+    }
+
+    function confirmRemoveTile(tileId) {
+      const tileConf = tiles.find(t => t.id === tileId);
+      const label = tileConf ? (tileConf.name || tileConf.type) : 'this tile';
+      if (confirm(`Remove "${label}" from the dashboard?`)) {
+        removeTile(tileId);
+      }
+    }
+
+    function populateConfigTileList() {
+      const container = document.getElementById('tileConfigList');
+      if (!container) return;
+      
+      const typeNames = {
+        'agents': 'Agent Status',
+        'queueMetrics': 'Queue Metrics',
+        'callStats': 'Call Statistics',
+        'serviceLevel': 'Service Level',
+        'callChart': 'Call Volume Chart',
+        'agentPerformance': 'Agent Performance',
+        'wallboard': 'Wallboard',
+        'queueStat': 'Queue Stat',
+        'queueWallboard': 'Queue Wallboard'
+      };
+      const typeIcons = {
+        'agents': '👥',
+        'queueMetrics': '📊',
+        'callStats': '📞',
+        'serviceLevel': '🎯',
+        'callChart': '📈',
+        'agentPerformance': '📋',
+        'wallboard': '📺',
+        'queueStat': '🔢',
+        'queueWallboard': '🧮'
+      };
+      
+      if (tiles.length === 0) {
+        container.innerHTML = '<p style="color: var(--muted); text-align: center; padding: 20px;">No tiles added yet. Use the dropdown below to add tiles.</p>';
+        return;
+      }
+      
+      container.innerHTML = tiles.map(tile => `
+        <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; margin-bottom: 8px; background: var(--panel);">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <span style="font-size: 18px;">${typeIcons[tile.type] || '📋'}</span>
+            <div>
+              <div style="font-weight: 500; color: var(--text);">${tile.name || typeNames[tile.type] || tile.type}</div>
+              <div style="font-size: 12px; color: var(--muted);">${typeNames[tile.type]}${tile.type === 'serviceLevel' ? ` (${tile.threshold || 30}s / ${tile.target || 80}%)` : ''}</div>
+            </div>
+          </div>
+          <button onclick="removeTile('${tile.id}')" title="Remove tile" style="padding: 4px 10px; color: var(--danger); font-size: 16px; background: none; border: none; cursor: pointer;">✕</button>
+        </div>
+      `).join('');
+    }
+
+    function resetTilePositions() {
+      localStorage.removeItem('dashboardTilePositions');
+      alert('Tile positions have been reset. Refresh to see changes.');
+    }
+
+    // ===== Theme Management =====
+    function initTheme() {
+      const theme = localStorage.getItem('theme') || 'light';
+      document.documentElement.setAttribute('data-theme', theme);
+      document.getElementById('themeIcon').textContent = theme === 'light' ? '🌙' : '☀️';
+      document.getElementById('themeText').textContent = theme === 'light' ? 'Dark' : 'Light';
+    }
+
+    function toggleTheme() {
+      const current = document.documentElement.getAttribute('data-theme') || 'light';
+      const next = current === 'light' ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', next);
+      localStorage.setItem('theme', next);
+      document.getElementById('themeIcon').textContent = next === 'light' ? '🌙' : '☀️';
+      document.getElementById('themeText').textContent = next === 'light' ? 'Dark' : 'Light';
+    }
+
+    // ===== View Mode (menu collapse / focus) =====
+    function setViewMode(mode) {
+      document.body.classList.toggle('view-collapsed', mode === 'collapsed');
+      document.body.classList.toggle('view-focus', mode === 'focus');
+      const tab = document.getElementById('viewTab');
+      tab.style.display = mode ? '' : 'none';
+      tab.textContent = mode === 'focus' ? '✕ Exit Focus (Esc)' : '▼ Show Menu';
+      if (mode) {
+        localStorage.setItem('dashboardViewMode', mode);
+      } else {
+        localStorage.removeItem('dashboardViewMode');
+        if (document.fullscreenElement) document.exitFullscreen();
+      }
+    }
+
+    function toggleFullscreen() {
+      if (document.fullscreenElement) {
+        setViewMode('');
+        return;
+      }
+      setViewMode('focus');
+      document.documentElement.requestFullscreen().catch(() => {});
+    }
+
+    document.addEventListener('fullscreenchange', () => {
+      if (!document.fullscreenElement) setViewMode('');
+    });
+
+    function setCompactTiles(on) {
+      document.body.classList.toggle('compact-tiles', on);
+      document.getElementById('compactBtn').textContent = on ? '▣ Normal Tiles' : '▢ Compact Tiles';
+      if (on) {
+        localStorage.setItem('dashboardCompactTiles', '1');
+      } else {
+        localStorage.removeItem('dashboardCompactTiles');
+      }
+      resizeTileRows();
+    }
+
+    function toggleCompactTiles() {
+      setCompactTiles(!document.body.classList.contains('compact-tiles'));
+    }
+
+    function setContentZoom(percent) {
+      const clamped = Math.min(200, Math.max(60, percent));
+      document.body.style.setProperty('--content-zoom', clamped / 100);
+      document.getElementById('zoomResetBtn').textContent = clamped + '%';
+      if (clamped === 100) {
+        localStorage.removeItem('dashboardContentZoom');
+      } else {
+        localStorage.setItem('dashboardContentZoom', String(clamped));
+      }
+      resizeTileRows();
+    }
+
+    function adjustContentZoom(delta) {
+      const current = Math.round(parseFloat(document.body.style.getPropertyValue('--content-zoom') || 1) * 100);
+      setContentZoom(current + delta);
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+      if (e.key === '+' || e.key === '=') adjustContentZoom(10);
+      else if (e.key === '-') adjustContentZoom(-10);
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && document.body.classList.contains('view-focus')) {
+        setViewMode('');
+      }
+    });
+
+    // ===== Initialize =====
+    window.addEventListener('DOMContentLoaded', async () => {
+      initTheme();
+      setViewMode(localStorage.getItem('dashboardViewMode') || '');
+      setCompactTiles(localStorage.getItem('dashboardCompactTiles') === '1');
+      setContentZoom(parseInt(localStorage.getItem('dashboardContentZoom'), 10) || 100);
+
+      document.getElementById('adminControls').style.display = 'flex';
+      document.getElementById('saveProfileControls').style.display = 'flex';
+      updateDashboardActionButtons();
+
+      document.getElementById('regionSelect').value = currentRegion;
+
+      loadDashboardDefinitions();
+      populateProfileDropdown();
+
+      fetchQueues().then(() => {
+        refreshData();
+        handleRefreshIntervalChange(); // Start auto-refresh
+      });
+    });
+    // Cleanup on page unload
+    window.addEventListener('beforeunload', () => {
+      if (refreshIntervalId) {
+        clearInterval(refreshIntervalId);
+      }
+    });
+  </script>
+
+  <style>
+    @keyframes spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .dashboard-tile.dragging {
+      opacity: 0.4;
+      outline: 2px dashed var(--accent);
+    }
+    .dashboard-tile.drag-over {
+      outline: 2px solid var(--accent);
+      outline-offset: 4px;
+      box-shadow: 0 0 20px rgba(239, 114, 0, 0.3);
+    }
+  </style>
+</main>
+</body>
+</html>
